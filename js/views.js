@@ -126,6 +126,12 @@ function renderHome() {
 function renderTrip() {
   const t = cur();
   if (!t) return goHome();
+  const panel = $('.panel');
+  const scrollPosition = {
+    x: window.scrollX,
+    y: window.scrollY,
+    panelTop: panel.scrollTop,
+  };
   if (dayIdx >= t.days.length) dayIdx = 0;
   const color = tripColor(t);
   $('#top').style.setProperty('--trip-color', color);
@@ -152,6 +158,10 @@ function renderTrip() {
   drawMap(t);
   ensureWiki(t);
   if (typeof Offline !== 'undefined') Offline.onTripShown(t);
+  requestAnimationFrame(() => {
+    panel.scrollTop = scrollPosition.panelTop;
+    window.scrollTo(scrollPosition.x, scrollPosition.y);
+  });
 }
 
 function renderDaysNav(t) {
@@ -176,6 +186,18 @@ function renderMapDayIndicator(t) {
       <span class="map-day-dot"></span>
       <span>${esc(d.name)}</span>
     </button>`).join('');
+}
+
+function stopTimeRange(stop) {
+  if (!stop.time) return '';
+  const [hours, minutes] = stop.time.split(':').map(Number);
+  if (!Number.isInteger(hours) || hours < 0 || hours > 23
+      || !Number.isInteger(minutes) || minutes < 0 || minutes > 59) return stop.time;
+  const rawStay = Number(stop.stay ?? 60);
+  const stay = Number.isFinite(rawStay) ? Math.max(0, Math.round(rawStay)) : 60;
+  const endMinutes = (hours * 60 + minutes + stay) % (24 * 60);
+  const end = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
+  return `${stop.time} - ${end}`;
 }
 
 function renderOverview(t) {
@@ -211,7 +233,7 @@ function renderOverview(t) {
                   <li>
             ${s.icon ? `<span class="thumb">${esc(s.icon)}</span>` : (s.photo ? `<img class="thumb" src="${esc(s.photo)}" alt="" loading="lazy">` : `<span class="thumb">📍</span>`)}
                     <span class="name">${j + 1}. ${esc(s.name)}</span>
-                    ${s.time ? `<span class="t">${esc(s.time)}</span>` : ''}
+                    ${s.time ? `<span class="t">${esc(stopTimeRange(s))}</span>` : ''}
                   </li>`).join('')}</ol>`
               : '<p class="empty-line">Nenhuma parada neste dia.</p>'}
             <button class="btn sm" data-day="${i}">Abrir dia <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
@@ -227,10 +249,17 @@ function renderDayHead(t) {
   $('#dayHead').innerHTML = `
     <div class="dh">
       <input id="dayName" value="${esc(d.name)}" aria-label="Nome do dia">
-      <button type="button" class="btn sm ghost recalculate-route" data-act="recalculateRoute" aria-label="Recalcular rota deste dia" title="Recalcular os trajetos deste dia">
-        <span class="material-symbols-outlined" aria-hidden="true">alt_route</span><span>Recalcular rota</span>
-      </button>
-      <button class="btn sm ghost danger" data-act="delDay">Excluir dia</button>
+    </div>
+    <div class="day-date-row">
+      <input id="dayDate" type="date" value="${esc(d.date || '')}" aria-label="Data do dia">
+      <div class="day-date-actions">
+        <button type="button" class="btn sm ghost recalculate-route" data-act="recalculateRoute" aria-label="Recalcular rota deste dia" title="Recalcular os trajetos deste dia">
+          <span class="material-symbols-outlined" aria-hidden="true">alt_route</span><span>Recalcular rota</span>
+        </button>
+        <button type="button" class="btn sm ghost danger" data-act="delDay" aria-label="Excluir dia" title="Excluir dia">
+          <span class="material-symbols-outlined" aria-hidden="true">delete</span><span>Excluir dia</span>
+        </button>
+      </div>
     </div>
     <div class="swatches" style="margin-top:10px">
       ${COLORS.map((c) => `<button class="sw ${c === d.color ? 'on' : ''}" style="background:${c}" data-color="${c}" aria-label="Cor do dia"></button>`).join('')}
@@ -296,7 +325,7 @@ function renderStops(t) {
           <button class="btn sm icon ghost danger" data-act="del" data-id="${s.id}" aria-label="Remover parada"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
         </div>
         <div class="stop-chips">
-          ${s.time ? `<span class="chip time">🕒 ${esc(s.time)}</span>` : ''}
+          ${s.time ? `<span class="chip time">🕒 ${esc(stopTimeRange(s))}</span>` : ''}
           ${typeof Offline !== 'undefined' && Offline.isViewOnly() ? `<span class="chip">⏱ ${s.stay ?? 60} min</span>` : ''}
           ${i > 0 ? `<span class="chip leg">${s.legMin != null ? `${MODES[s.transport || 'walk'].label}: ${Math.round(s.legMin)} min · ${s.legKm.toFixed(1)} km` : 'Trajeto não calculado'}</span>` : ''}
         </div>
@@ -308,7 +337,12 @@ function renderStops(t) {
               ${Object.entries(MODES).map(([k, m]) => `<option value="${k}" ${k === (s.transport || 'walk') ? 'selected' : ''}>${m.label}</option>`).join('')}
             </select></label>` : ''}
         </div>
-        ${warn.has(i) ? `<div class="warn">⚠️ O horário não comporta o deslocamento. Você pode salvar mesmo assim.</div>` : ''}
+        ${warn.has(i) && !s.warningDismissed ? `<div class="warn" role="alert">
+          <button type="button" class="warning-dismiss" data-act="dismissWarning" data-id="${s.id}" aria-label="Não mostrar este aviso novamente" title="Não mostrar este aviso novamente">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+          ⚠️ O horário não comporta o deslocamento. Você pode salvar mesmo assim.
+        </div>` : ''}
         ${s.desc ? `<details class="info"><summary>Sobre o lugar</summary>
           <p>${esc(s.desc)}</p>
           <small>Fonte: ${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">Wikipédia</a>` : 'Wikipédia'} (CC BY-SA)</small>

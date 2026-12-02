@@ -134,9 +134,28 @@ $('#dayHead').onclick = (e) => {
   }
 };
 $('#dayHead').onchange = (e) => {
-  if (e.target.id !== 'dayName') return;
-  cur().days[dayIdx].name = e.target.value.trim() || 'Dia';
-  save(); renderTrip();
+  if (e.target.id === 'dayName') {
+    cur().days[dayIdx].name = e.target.value.trim() || 'Dia';
+    save(); renderTrip();
+    return;
+  }
+  if (e.target.id !== 'dayDate') return;
+
+  const t = cur(), d = t.days[dayIdx], nextDate = e.target.value || null;
+  if (d.date === nextDate) return;
+  const other = nextDate && t.days.find((day) => day !== d && day.date === nextDate);
+  const dayId = d.id;
+  if (other) other.date = d.date || null;
+  d.date = nextDate;
+  t.days.sort((a, b) => {
+    if (!a.date) return b.date ? 1 : 0;
+    if (!b.date) return -1;
+    return a.date.localeCompare(b.date);
+  });
+  dayIdx = t.days.findIndex((day) => day.id === dayId);
+  save();
+  renderTrip();
+  toast(other ? 'Datas trocadas; as paradas de cada dia foram mantidas.' : 'Data do dia atualizada.', 'ok');
 };
 
 $('#stops').addEventListener('change', (e) => {
@@ -257,6 +276,11 @@ $('#stops').onclick = (e) => {
   const d = cur().days[dayIdx];
   const idx = d.stops.findIndex((s) => s.id === b.dataset.id);
   if (idx < 0) return;
+  if (b.dataset.act === 'dismissWarning') {
+    d.stops[idx].warningDismissed = true;
+    save();
+    return renderTrip();
+  }
   if (b.dataset.act === 'searchPhoto') return searchAlternativeStopPhoto(d.stops[idx], b);
   if (b.dataset.act === 'previousPhoto') return changeStopPhoto(d.stops[idx], -1);
   if (b.dataset.act === 'nextPhoto') return changeStopPhoto(d.stops[idx], 1);
@@ -349,6 +373,7 @@ Sortable.create($('#stops'), {
   onEnd() {
     const d = cur().days[dayIdx];
     const ids = [...$('#stops').children].map((li) => li.dataset.id);
+    if (ids.length === d.stops.length && ids.every((id, i) => id === d.stops[i].id)) return;
     d.stops = ids.map((id) => d.stops.find((s) => s.id === id)).filter(Boolean);
     fixLegs(d);
     reroute(d);

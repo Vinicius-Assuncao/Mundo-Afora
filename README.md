@@ -18,7 +18,7 @@ Tudo funciona no navegador e pode ser instalado no celular como aplicativo. Use 
 - 🕒 **Horário e tempo de permanência** para cada parada, com aviso quando o horário não comporta o deslocamento
 - 🚶 **Trajetos a pé, de bicicleta ou de carro**, com tempo e distância entre paradas
 - 🔁 **Recálculo de trajetos** por dia ou da viagem inteira, para economizar requisições
-- ↕️ **Ordenação manual** das paradas por arrastar, e transferência de paradas entre dias
+- ↕️ **Ordenação manual** das paradas por arrastar, transferência de paradas entre dias e alteração das datas dos dias
 - 💡 **Lista de ideias** para guardar lugares sem dia definido
 - 🗺️ **Mapa** com as paradas numeradas, pré-visualização com foto e cinco estilos: Padrão, Limpo, Escuro, Satélite e Satélite híbrido
 - 🎨 **Cores personalizadas para cada viagem e dia** para organizar o roteiro visualmente

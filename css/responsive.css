@@ -23,6 +23,9 @@
   .panel { width: clamp(440px, 42vw, 770px); }
 }
 @media (max-width: 899px) {
+  body { height: auto; min-height: 100%; padding-top: 64px; }
+  body.in-trip { padding-top: 58px; }
+  .top { position: fixed; top: 0; right: 0; left: 0; width: 100%; }
   #map { height: 34vh; min-height: 240px; }
   .panel { padding: 12px; }
 }
