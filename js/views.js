@@ -364,10 +364,22 @@ function renderIdeas(t) {
   $('#ideaCount').textContent = t.ideas.length ? `(${t.ideas.length})` : '';
   $('#ideas').innerHTML = t.ideas.map((p) => `
     <li>
-      <span>${esc(p.name)}</span>
+      <button type="button" class="idea-visual" data-act="editIdeaIcon" data-id="${p.id}" aria-label="Editar emoji de ${esc(p.name)}" aria-expanded="${ideaIconEdit === p.id}" title="Editar emoji da ideia">
+        ${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : `<span aria-hidden="true">${esc(p.icon || '📍')}</span>`}
+        <span class="idea-visual-edit material-symbols-outlined" aria-hidden="true">edit</span>
+      </button>
+      <span class="idea-name">${esc(p.name)}</span>
       <select aria-label="Escolha em qual dia adicionar ${esc(p.name)}">${t.days.map((d, j) => `<option value="${j}" ${j === dayIdx ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
-      <button type="button" class="btn sm" data-act="toDay" data-id="${p.id}">Adicionar ao dia</button>
-      <button class="btn sm icon ghost danger" data-act="delIdea" data-id="${p.id}" aria-label="Remover ideia"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+      <button type="button" class="btn sm" data-act="toDay" data-id="${p.id}">Adicionar</button>
+      <button type="button" class="btn sm icon ghost danger" data-act="delIdea" data-id="${p.id}" aria-label="Remover ideia"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+      ${ideaIconEdit === p.id ? `
+        <div class="icon-picker idea-icon-picker" role="group" aria-label="Escolher emoji para ${esc(p.name)}">
+          <div class="icon-grid">${ICON_EMOJIS.map((emoji) => `<button type="button" data-act="pickIdeaIcon" data-id="${p.id}" data-v="${esc(emoji)}" class="${(p.icon || '📍') === emoji ? 'on' : ''}" aria-label="${esc(emoji)}">${esc(emoji)}</button>`).join('')}</div>
+          <div class="custom-emoji-row stop-custom-emoji">
+            <input type="text" data-custom-idea-emoji="${p.id}" placeholder="Ou cole um emoji…" aria-label="Emoji personalizado para ${esc(p.name)}">
+            <button type="button" class="btn sm" data-act="pickIdeaCustomIcon" data-id="${p.id}">Usar emoji</button>
+          </div>
+        </div>` : ''}
     </li>`).join('') || `<li class="empty-line">Sua lista está vazia. Use “Mover para ideias” em uma parada ou “Guardar ideia” nos resultados da busca.</li>`;
 }
 

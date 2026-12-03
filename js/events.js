@@ -158,6 +158,59 @@ $('#dayHead').onchange = (e) => {
   toast(other ? 'Datas trocadas; as paradas de cada dia foram mantidas.' : 'Data do dia atualizada.', 'ok');
 };
 
+function updateStopWarning(stop, index, warningIndices) {
+  const card = [...$('#stops').children].find((item) => item.dataset.id === stop.id);
+  if (!card) return;
+  const existing = card.querySelector('.warn');
+  if (!warningIndices.has(index) || stop.warningDismissed) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+
+  const warning = document.createElement('div');
+  warning.className = 'warn';
+  warning.setAttribute('role', 'alert');
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'warning-dismiss';
+  dismiss.dataset.act = 'dismissWarning';
+  dismiss.dataset.id = stop.id;
+  dismiss.setAttribute('aria-label', 'Não mostrar este aviso novamente');
+  dismiss.title = 'Não mostrar este aviso novamente';
+  const icon = document.createElement('span');
+  icon.className = 'material-symbols-outlined';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = 'close';
+  dismiss.append(icon);
+  warning.append(dismiss, document.createTextNode('⚠️ O horário não comporta o deslocamento. Você pode salvar mesmo assim.'));
+  card.querySelector('.fields').after(warning);
+}
+
+function updateStopTimingDisplay(d, index) {
+  const stop = d.stops[index];
+  const card = [...$('#stops').children].find((item) => item.dataset.id === stop.id);
+  if (!card) return;
+  const chips = card.querySelector('.stop-chips');
+  let timeChip = chips.querySelector('.chip.time');
+  if (stop.time) {
+    if (!timeChip) {
+      timeChip = document.createElement('span');
+      timeChip.className = 'chip time';
+      chips.prepend(timeChip);
+    }
+    timeChip.textContent = `🕒 ${stopTimeRange(stop)}`;
+  } else {
+    timeChip?.remove();
+  }
+
+  const warningIndices = warnings(d);
+  [index, index + 1].forEach((warningIndex) => {
+    const affectedStop = d.stops[warningIndex];
+    if (affectedStop) updateStopWarning(affectedStop, warningIndex, warningIndices);
+  });
+}
+
 $('#stops').addEventListener('change', (e) => {
   const el = e.target, t = cur(), d = t.days[dayIdx];
   if (el.classList.contains('mvSel')) {
@@ -177,6 +230,12 @@ $('#stops').addEventListener('change', (e) => {
   const i = d.stops.findIndex((s) => s.id === el.dataset.id);
   if (i < 0) return;
   d.stops[i][f] = f === 'stay' ? (+el.value || 0) : el.value;
+  if (f === 'time' || f === 'stay') {
+    save();
+    if (f === 'stay') renderSummary(t);
+    updateStopTimingDisplay(d, i);
+    return;
+  }
   if (f === 'transport' && i > 0) return withBusy(() => legFor(d, i));
   save(); renderTrip();
 });
@@ -360,7 +419,12 @@ $('#stops').onclick = (e) => {
     const t = cur();
     const [s] = d.stops.splice(idx, 1);
     fixLegs(d);
-    t.ideas.push({ id: s.id, name: s.name, wikiName: s.wikiName ?? s.name, wikidataId: s.wikidataId || '', wikipedia: s.wikipedia || '', lat: s.lat, lon: s.lon });
+    t.ideas.push({
+      id: s.id, name: s.name, wikiName: s.wikiName ?? s.name, wikidataId: s.wikidataId || '', wikipedia: s.wikipedia || '', lat: s.lat, lon: s.lon,
+      photo: s.photo || '', originalPhoto: s.originalPhoto || '', icon: s.icon || '',
+      photoChoices: s.photoChoices || [], photoIndex: s.photoIndex ?? 0, photoAttribution: s.photoAttribution || null,
+      photoCredit: s.photoCredit || '', photoSearchDone: !!s.photoSearchDone,
+    });
     toast('Parada movida para a lista de ideias.', 'ok');
     return reroute(d);
   }
@@ -528,8 +592,19 @@ $('#results').onclick = async (e) => {
   $('#q').value = '';
 
   if (b.dataset.act === 'addIdea') {
-    t.ideas.push({ id: uid(), name: place.name, wikiName: place.wikiName ?? place.name, wikidataId: place.wikidataId || '', wikipedia: place.wikipedia || '', lat: place.lat, lon: place.lon });
+    const idea = {
+      id: uid(), name: place.name, wikiName: place.wikiName ?? place.name, wikidataId: place.wikidataId || '', wikipedia: place.wikipedia || '', lat: place.lat, lon: place.lon,
+      photo: place.photo || '', originalPhoto: place.originalPhoto || '', icon: place.icon || '',
+      photoChoices: Array.isArray(place.photoChoices) ? place.photoChoices : [], photoIndex: place.photoIndex ?? 0,
+      photoAttribution: place.photoAttribution || null, photoCredit: place.photoCredit || '', photoSearchDone: !!place.photoSearchDone,
+      wikiDone: false,
+    };
+    t.ideas.push(idea);
     save(); renderTrip(); toast('Lugar salvo na lista de ideias.', 'ok');
+    enrich(idea).then(() => {
+      save();
+      if (cur()?.id === t.id && t.ideas.some((item) => item.id === idea.id)) renderTrip();
+    });
     return;
   }
   const d = t.days[dayIdx];
@@ -550,9 +625,27 @@ $('#ideas').onclick = (e) => {
   const t = cur();
   const idx = t.ideas.findIndex((p) => p.id === b.dataset.id);
   if (idx < 0) return;
+  const p = t.ideas[idx];
+  if (b.dataset.act === 'editIdeaIcon') {
+    ideaIconEdit = ideaIconEdit === p.id ? null : p.id;
+    return renderTrip();
+  }
+  if (b.dataset.act === 'pickIdeaIcon' || b.dataset.act === 'pickIdeaCustomIcon') {
+    let value = b.dataset.v || '';
+    if (b.dataset.act === 'pickIdeaCustomIcon') {
+      const input = b.closest('li').querySelector('[data-custom-idea-emoji]');
+      value = input?.value.trim() || '';
+      if (!validCustomEmoji(value)) return toast('Digite ou cole apenas um emoji válido (sem bandeiras).');
+    }
+    if (p.photo) p.originalPhoto = p.photo;
+    p.photo = '';
+    p.icon = value;
+    ideaIconEdit = null;
+    save();
+    return renderTrip();
+  }
   if (b.dataset.act === 'delIdea') { t.ideas.splice(idx, 1); save(); return renderTrip(); }
   if (b.dataset.act === 'toDay') {
-    const p = t.ideas[idx];
     const d = t.days[+b.closest('li').querySelector('select').value];
     t.ideas.splice(idx, 1);
     const stop = newStop(p);
@@ -564,6 +657,12 @@ $('#ideas').onclick = (e) => {
     if (d.stops.length > 1 && hasKey()) withBusy(() => legFor(d, d.stops.length - 1));
   }
 };
+
+$('#ideas').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.matches('[data-custom-idea-emoji]')) return;
+  e.preventDefault();
+  e.target.closest('li').querySelector('[data-act="pickIdeaCustomIcon"]').click();
+});
 
 // ---------- inicialização ----------
 $('#brandName').textContent = CONFIG.APP_NAME || 'Mundo Afora';

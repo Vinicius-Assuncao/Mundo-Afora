@@ -68,6 +68,7 @@ const MODES = {
 
 const ICON_EMOJIS = ['📍','🏛️','⛪','🏰','🗿','⛲','🌉','🚉','🎭','🖼️','🍽️','☕','🍦','🛍️','🌳','🏖️','🏟️','🌃','🏞️','🎡','🍷','🎶','🌅','🚠','🕰️','🗼','🧭','🎨','🛶'];
 let iconEdit = null;
+let ideaIconEdit = null;
 let stopRenameId = null;
 let db = JSON.parse(localStorage.getItem(KEY) || 'null') || { trips: [], currentId: null };
 let dayIdx = 0, overview = true, lastResults = [], editingId = null;
@@ -141,7 +142,10 @@ function newDay(i, date = null) {
 }
 function newStop(place) {
   return { id: uid(), name: place.name, wikiName: place.wikiName ?? place.name, wikidataId: place.wikidataId || '', wikipedia: place.wikipedia || '', lat: place.lat, lon: place.lon, time: '', stay: 60,
-    transport: 'walk', desc: '', photo: '', originalPhoto: '', url: '', icon: '', wikiDone: false };
+    transport: 'walk', desc: '', photo: place.photo || '', originalPhoto: place.originalPhoto || '', url: place.url || '', icon: place.icon || '',
+    photoChoices: Array.isArray(place.photoChoices) ? place.photoChoices : [], photoIndex: place.photoIndex ?? 0,
+    photoAttribution: place.photoAttribution || null, photoCredit: place.photoCredit || '', photoSearchDone: !!place.photoSearchDone,
+    wikiDone: false };
 }
 function sortedTrips() {
   return [...db.trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999'));
