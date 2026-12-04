@@ -130,3 +130,14 @@
   height: 70px; display: flex; align-items: center; justify-content: center; font-size: 2.3rem;
   background: linear-gradient(135deg, #efe9da, #dde8ee);
 }
+
+
+/* Marcador distinto da hospedagem */
+.stay-marker-wrap { background: transparent; border: 0; }
+.stay-pin {
+  width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  border: 2.5px solid #fff; border-radius: 12px 12px 12px 4px; transform: rotate(-45deg);
+  background: var(--stay-color, #245d72); color: #fff; box-shadow: 0 3px 10px rgba(12, 39, 51, .32);
+}
+.stay-pin .material-symbols-outlined { font-size: 19px; transform: rotate(45deg); }
+.stay-tip-icon { background: linear-gradient(135deg, #dceaf0, #e8f0f5); }

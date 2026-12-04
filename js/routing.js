@@ -6,8 +6,100 @@ async function legFor(d, i) {
 }
 async function routeDay(d) {
   for (let i = 1; i < d.stops.length; i++) await legFor(d, i);
+  const trip = cur();
+  if (trip?.accommodation && d.stops.length && d.accommodationRouteEnabled !== false) await calculateAccommodationRoute(trip, d);
 }
 function clearLeg(s) { Object.assign(s, { legMin: null, legKm: null, legGeo: null }); }
+
+const accommodationRouteJobs = new Map();
+function getAccommodationModes(day, trip = cur()) {
+  // Migra o meio de transporte antigo da hospedagem como padrão inicial para os dias já salvos.
+  const legacyMode = MODES[trip?.accommodation?.transport] ? trip.accommodation.transport : 'walk';
+  const saved = day?.accommodationTransport || {};
+  return {
+    outbound: MODES[saved.outbound] ? saved.outbound : legacyMode,
+    returning: MODES[saved.returning] ? saved.returning : legacyMode,
+  };
+}
+function accommodationRouteSignature(trip, day) {
+  const stay = trip?.accommodation;
+  if (!stay || !day?.stops?.length || day.accommodationRouteEnabled === false) return '';
+  const first = day.stops[0], last = day.stops[day.stops.length - 1];
+  const modes = getAccommodationModes(day, trip);
+  return JSON.stringify([
+    Number(stay.lat), Number(stay.lon), modes.outbound, modes.returning,
+    first.id, Number(first.lat), Number(first.lon),
+    last.id, Number(last.lat), Number(last.lon),
+  ]);
+}
+async function calculateAccommodationRoute(trip, day) {
+  const stay = trip?.accommodation;
+  if (!stay || !day?.stops?.length || day.accommodationRouteEnabled === false) return false;
+  const signature = accommodationRouteSignature(trip, day);
+  const modes = getAccommodationModes(day, trip);
+  const first = day.stops[0], last = day.stops[day.stops.length - 1];
+  const [outbound, returning] = await Promise.all([
+    ors(modes.outbound, stay, first),
+    ors(modes.returning, last, stay),
+  ]);
+  // Descarta uma resposta antiga caso o usuário altere o meio de transporte ou a ordem das paradas durante o cálculo.
+  if (signature !== accommodationRouteSignature(trip, day)) return false;
+  day.accommodationRoute = {
+    signature,
+    outboundMode: modes.outbound,
+    returnMode: modes.returning,
+    outboundGeo: outbound.geo,
+    returnGeo: returning.geo,
+    outboundMin: outbound.min,
+    returnMin: returning.min,
+    outboundKm: outbound.km,
+    returnKm: returning.km,
+  };
+  return true;
+}
+function ensureAccommodationRoute(trip, day) {
+  if (!trip?.accommodation || !day?.stops?.length || day.accommodationRouteEnabled === false || !hasKey() || !navigator.onLine) return;
+  const signature = accommodationRouteSignature(trip, day);
+  if (!signature || day.accommodationRoute?.signature === signature || accommodationRouteJobs.has(signature)) return;
+  const job = calculateAccommodationRoute(trip, day)
+    .then((changed) => {
+      if (!changed) return;
+      save();
+      if (cur()?.id === trip.id && !overview && cur()?.days[dayIdx]?.id === day.id) {
+        drawMap(trip, { preserveViewport: true });
+      }
+    })
+    .catch((error) => console.warn('[Mundo Afora] Não foi possível calcular os trajetos da hospedagem:', error))
+    .finally(() => accommodationRouteJobs.delete(signature));
+  accommodationRouteJobs.set(signature, job);
+  return job;
+}
+async function refreshAccommodationRoute(trip, day) {
+  if (!trip?.accommodation || !day?.stops?.length || day.accommodationRouteEnabled === false) {
+    delete day.accommodationRoute;
+    save();
+    renderTrip();
+    return;
+  }
+  delete day.accommodationRoute;
+  if (!hasKey() || !navigator.onLine) {
+    save();
+    renderTrip();
+    toast(!navigator.onLine ? 'Sem internet: o trajeto será atualizado quando houver conexão.' : 'Configure a chave ORS para calcular o trajeto real.');
+    return;
+  }
+  try {
+    await calculateAccommodationRoute(trip, day);
+    save();
+    if (cur()?.id === trip.id && !overview && cur()?.days?.[dayIdx]?.id === day.id) {
+      drawMap(trip, { preserveViewport: true });
+    }
+  } catch (error) {
+    save();
+    renderTrip();
+    toast(error.message || 'Não foi possível atualizar o trajeto da hospedagem.');
+  }
+}
 function fixLegs(d) { if (d.stops[0]) clearLeg(d.stops[0]); }
 
 async function withBusy(fn, okMsg) {

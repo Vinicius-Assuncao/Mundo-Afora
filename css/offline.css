@@ -61,3 +61,5 @@ body.view-only .stop-photo.ph small { display: none; }
   .offline-chip .chip-text { display: none; }
   .offline-bar { padding: 8px 14px; font-size: .8rem; }
 }
+
+body.view-only .overview-accommodation-actions { display: none !important; }

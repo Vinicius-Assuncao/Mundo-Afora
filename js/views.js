@@ -156,6 +156,7 @@ function renderTrip() {
     renderIdeas(t);
   }
   drawMap(t);
+  if (!overview && typeof ensureAccommodationRoute === 'function') ensureAccommodationRoute(t, t.days[dayIdx]);
   ensureWiki(t);
   if (typeof Offline !== 'undefined') Offline.onTripShown(t);
   requestAnimationFrame(() => {
@@ -214,6 +215,26 @@ function renderOverview(t) {
       <div class="stat"><b><span class="material-symbols-outlined" aria-hidden="true">route</span> ${tot.pending ? 'A calcular' : tot.km.toFixed(1)}</b><span>km de trajeto</span></div>
       <div class="stat"><b><span class="material-symbols-outlined" aria-hidden="true">schedule</span> ${fmt(tot.visit)}</b><span>visitas</span></div>
       </div>
+    <section class="overview-accommodation card" aria-label="Hospedagem da viagem">
+      <div class="overview-accommodation-icon"><span class="material-symbols-outlined" aria-hidden="true">hotel</span></div>
+      <div class="overview-accommodation-info">
+        ${t.accommodation ? `
+          <div class="overview-accommodation-title"><h3>${esc(t.accommodation.name || 'Hospedagem')}</h3></div>
+          <p>${esc(t.accommodation.address || 'Localização marcada no mapa')}</p>
+        ` : `
+          <h3>Adicionar hospedagem</h3>
+          <p>Marque onde você vai ficar. Ela aparecerá no mapa e poderá ser usada nas rotas de cada dia.</p>
+        `}
+      </div>
+      <div class="overview-accommodation-actions">
+        ${t.accommodation ? `
+          <button type="button" class="btn sm ghost" data-act="editAccommodation"><span class="material-symbols-outlined" aria-hidden="true">edit</span> Editar</button>
+          <button type="button" class="btn sm ghost danger" data-act="removeAccommodation" aria-label="Remover hospedagem"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
+        ` : `
+          <button type="button" class="btn sm primary" data-act="addAccommodation"><span class="material-symbols-outlined" aria-hidden="true">add</span> Adicionar</button>
+        `}
+      </div>
+    </section>
     <div class="overview-grid">
       ${t.days.map((d, i) => {
         const dt = totals([d]);
@@ -266,14 +287,45 @@ function renderDayHead(t) {
     </div>`;
 }
 
+function accommodationLegTime(day, direction) {
+  const value = direction === 'outbound' ? day.accommodationRoute?.outboundMin : day.accommodationRoute?.returnMin;
+  return value == null ? 'Tempo: a calcular' : `Tempo: ${fmt(value)}`;
+}
+function accommodationLegDistance(day, direction) {
+  const geo = direction === 'outbound' ? day.accommodationRoute?.outboundGeo : day.accommodationRoute?.returnGeo;
+  const km = direction === 'outbound' ? day.accommodationRoute?.outboundKm : day.accommodationRoute?.returnKm;
+  return km == null ? 'Distância: a calcular' : `Distância: ${km.toFixed(1)} km`;
+}
+
 function renderSummary(t) {
   const d = t.days[dayIdx];
   const tot = totals([d]);
+  const accommodationModes = t.accommodation && d.stops.length ? getAccommodationModes(d, t) : null;
   $('#summary').innerHTML = `
     <span class="chip">${d.stops.length} ${d.stops.length === 1 ? 'parada' : 'paradas'}</span>
     <span class="chip">No local: ${fmt(tot.visit)}</span>
     <span class="chip">Deslocamento: ${routeTimeLabel(tot)}</span>
-    <span class="chip">${routeDistanceLabel(tot)}</span>`;
+    <span class="chip">${routeDistanceLabel(tot)}</span>
+    ${accommodationModes ? `
+      <section class="day-accommodation-routes" aria-label="Trajetos entre a hospedagem e as paradas deste dia" style="--day-route-color:${d.color}">
+        <div class="day-accommodation-heading"><span class="material-symbols-outlined" aria-hidden="true">hotel</span><b>Trajetos da hospedagem</b>
+          <button type="button" class="btn sm ghost" data-act="toggleAccommodationRoute" aria-pressed="${d.accommodationRouteEnabled !== false}">${d.accommodationRouteEnabled === false ? 'Ativar rota' : 'Desativar rota'}</button>
+        </div>
+        ${d.accommodationRouteEnabled === false ? '' : `
+          <label><span>Ida · hospedagem → primeira parada</span>
+            <select data-accommodation-mode="outbound" aria-label="Meio de transporte da ida">
+              ${Object.entries(MODES).map(([key, mode]) => `<option value="${key}" ${key === accommodationModes.outbound ? 'selected' : ''}>${mode.label}</option>`).join('')}
+            </select>
+            <small class="accommodation-leg-stats">${accommodationLegTime(d, 'outbound')} · ${accommodationLegDistance(d, 'outbound')}</small>
+          </label>
+          <label><span>Volta · última parada → hospedagem</span>
+            <select data-accommodation-mode="returning" aria-label="Meio de transporte da volta">
+              ${Object.entries(MODES).map(([key, mode]) => `<option value="${key}" ${key === accommodationModes.returning ? 'selected' : ''}>${mode.label}</option>`).join('')}
+            </select>
+            <small class="accommodation-leg-stats">${accommodationLegTime(d, 'returning')} · ${accommodationLegDistance(d, 'returning')}</small>
+          </label>`}
+      </section>
+    ` : ''}`;
 }
 
 function renderStops(t) {

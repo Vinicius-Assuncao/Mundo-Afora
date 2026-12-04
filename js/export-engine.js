@@ -1,16 +1,16 @@
 // ---------- exportação: paginação, renderização e geração dos arquivos ----------
-// Fluxo: modelo da viagem -> seções (capa, visão geral, dias, créditos) -> medição real dos blocos
+// Fluxo: modelo da viagem -> seções (capa, visão geral e dias) -> medição real dos blocos
 // num iframe isolado -> páginas sem cortes -> html2canvas -> PNG/JPEG -> PDF ou ZIP.
 const ExportEngine = (() => {
   const A = ExportAssets;
   const M = ExportModel;
 
   const FORMATS = {
-    a4: { id: 'a4', kind: 'pdf', label: 'A4', w: 794, h: 1123, scale: 2, pt: [595.28, 841.89] },
-    letter: { id: 'letter', kind: 'pdf', label: 'Carta', w: 816, h: 1056, scale: 2, pt: [612, 792] },
-    stories: { id: 'stories', kind: 'png', label: 'Stories', w: 720, h: 1280, scale: 1.5, dense: true, coverH: 1280 },
-    feed: { id: 'feed', kind: 'png', label: 'Feed 4:5', w: 720, h: 900, scale: 1.5, dense: true, coverH: 900 },
-    long: { id: 'long', kind: 'png', label: 'Longo', w: 720, h: null, scale: 1.5, maxH: 9000, minH: 520, coverH: 1100 },
+    stories: { id: 'stories', kind: 'image', label: 'Stories', w: 720, h: 1280, scale: 1.5, dense: true, coverH: 1280, pt: [405, 720] },
+    feed: { id: 'feed', kind: 'image', label: 'Feed 4:5', w: 720, h: 900, scale: 1.5, dense: true, coverH: 900, pt: [576, 720] },
+    long: { id: 'long', kind: 'image', label: 'Longo', w: 720, h: null, scale: 1.5, maxH: 9000, minH: 520, coverH: 1100, pt: [576, null] },
+    a4: { id: 'a4', kind: 'image', label: 'A4', w: 794, h: 1123, scale: 2, pt: [595.28, 841.89] },
+    letter: { id: 'letter', kind: 'image', label: 'Carta', w: 816, h: 1056, scale: 2, pt: [612, 792] },
   };
   const MAX_PIXELS = 16e6; // limite seguro de área de canvas (iOS/Safari)
 
@@ -25,8 +25,8 @@ const ExportEngine = (() => {
   const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   const checkAbort = (signal) => { if (signal?.aborted) throw new DOMException('Exportação cancelada.', 'AbortError'); };
 
-  function formatFor(state) { return FORMATS[state.format === 'pdf' ? state.paper : state.png] || FORMATS.a4; }
-  const coverOn = (state) => (state.format === 'pdf' ? state.opts.coverPdf : state.opts.coverPng);
+  function formatFor(state) { return FORMATS[state.imageSize] || FORMATS.stories; }
+  const coverOn = (state) => state.scope === 'trip' && !!state.opts.cover;
 
   // ---------- contexto entregue aos modelos ----------
   function makeCtx(state, trip, model, fmt, extra = {}) {
@@ -36,6 +36,7 @@ const ExportEngine = (() => {
     const bodyW = fmt.w - tpl.layout(0).px * 2;
     const ctx = {
       model, trip, fmt, colors, tpl, bodyW, section: '', activeKeys: extra.activeKeys || null,
+      delivery: state.delivery || 'zip',
       opts: { maps: o.maps, photos: o.photos, times: o.times, duration: o.duration, legs: o.legs, cover: coverOn(state) },
       photoOf(stop) {
         if (!o.photos || !stop?.photo) return null;
@@ -97,10 +98,9 @@ const ExportEngine = (() => {
     return [];
   }
   function sectionsFor(state, model) {
-    const pdf = state.format === 'pdf';
     const out = [];
-    if (coverOn(state) && (pdf || state.scope === 'trip')) out.push({ key: 'cover', kind: 'cover', label: 'Capa', sub: '' });
-    if (state.scope === 'overview' || (pdf && state.scope === 'trip')) out.push({ key: 'overview', kind: 'overview', label: pdf ? 'Visão geral' : 'Resumo geral', sub: 'Visão geral' });
+    if (coverOn(state)) out.push({ key: 'cover', kind: 'cover', label: 'Capa', sub: '' });
+    if (state.scope === 'overview' || (state.scope === 'trip' && state.opts.overview)) out.push({ key: 'overview', kind: 'overview', label: 'Visão geral', sub: 'Visão geral' });
     selectedDays(state, model).forEach((d) => out.push({
       key: `day:${d.id}`, kind: 'day', day: d,
       label: `${d.numberLabel}${d.title ? ` · ${d.title}` : ''}`, sub: `${d.numberLabel}${d.title ? ` · ${d.title}` : ''}`,
@@ -199,7 +199,7 @@ const ExportEngine = (() => {
     let parts;
     if (section.kind === 'day') parts = tpl.day(ctx, section.day);
     else parts = tpl.overview(ctx);
-    const strip = state_isPng(fmt) ? creditStrip(ctx, section) : '';
+    const strip = state_isImage(fmt) ? creditStrip(ctx, section) : '';
     const blocks = [{ k: 'head', html: parts.head }];
     if (parts.map) blocks.push({ k: 'map', html: parts.map });
     parts.items.forEach((html) => blocks.push({ k: 'item', html }));
@@ -227,7 +227,7 @@ const ExportEngine = (() => {
       return { section, density, height, blocks: p.blocks.map((b) => b.html), L, strip: result.strip, stripH: result.stripH };
     });
   }
-  const state_isPng = (fmt) => fmt.kind === 'png';
+  const state_isImage = (fmt) => fmt.kind === 'image';
 
   function pageHtml(ctx, fmt, page, info) {
     const tpl = ctx.tpl;
@@ -246,18 +246,22 @@ const ExportEngine = (() => {
     const ctx = makeCtx(state, trip, model, fmt, extra);
     if (extra.collectMaps) ctx.mapKeys = new Set();
     const sections = sectionsFor(state, model);
-    const pdf = state.format === 'pdf';
-    const all = [];
-    for (const section of sections) {
-      if (section.kind === 'cover') {
-        ctx.section = 'cover';
-        all.push({ section, cover: ctx.tpl.cover(ctx), strip: state_isPng(fmt) ? creditStrip(ctx, section) : '', density: 0, height: fmt.h || fmt.coverH, blocks: [] });
-      } else {
-        all.push(...await paginateSection(ctx, fmt, section));
+    async function buildPages(delivery) {
+      ctx.delivery = delivery;
+      const pages = [];
+      for (const section of sections) {
+        if (section.kind === 'cover') {
+          ctx.section = 'cover';
+          pages.push({ section, cover: ctx.tpl.cover(ctx), strip: state_isImage(fmt) ? creditStrip(ctx, section) : '', density: 0, height: fmt.h || fmt.coverH, blocks: [] });
+        } else {
+          pages.push(...await paginateSection(ctx, fmt, section));
+        }
+        await new Promise((r) => setTimeout(r, 0)); // devolve o controle à interface entre seções
       }
-      await new Promise((r) => setTimeout(r, 0)); // devolve o controle à interface entre seções
+      return pages;
     }
-    // numeração: PDF é contínua; PNG numera só as partes de cada seção
+    const all = await buildPages(state.delivery);
+    // Imagens numeram apenas as partes de cada seção.
     const total = all.length;
     const perSection = new Map();
     all.forEach((p) => perSection.set(p.section.key, (perSection.get(p.section.key) || 0) + 1));
@@ -266,7 +270,7 @@ const ExportEngine = (() => {
       const part = (seen.get(p.section.key) || 0) + 1;
       seen.set(p.section.key, part);
       const parts = perSection.get(p.section.key);
-      const info = pdf ? { n: i + 1, total, showNum: !p.cover } : { n: part, total: parts, showNum: parts > 1 };
+      const info = { n: part, total: parts, showNum: parts > 1 };
       p.html = pageHtml(ctx, fmt, p, info);
       p.part = part; p.parts = parts; p.w = fmt.w;
       p.label = `${p.section.label}${parts > 1 ? ` (${part}/${parts})` : ''}`;
@@ -303,34 +307,33 @@ const ExportEngine = (() => {
     return new Uint8Array(await blob.arrayBuffer());
   };
 
-  // ---------- exportação completa ----------
+  // ---------- exportação visual ----------
   async function run(state, trip, { onProgress = () => {}, signal } = {}) {
+    if (state.format !== 'images') throw new Error('Este formato não gera imagens.');
     const fmt = formatFor(state);
     onProgress(0.02, 'Preparando…');
     await ensureFrame();
     checkAbort(signal);
 
-    // 1) imagens e mapas
     A.forgetFailed();
     const first = await plan(state, trip, { collectMaps: true });
     const urls = [];
     const addPhotoUrl = (url) => { if (url && !url.startsWith('data:')) urls.push(url); };
     if (first.model.trip.emoji.startsWith('flag:')) addPhotoUrl(flagUrl(first.model.trip.emoji.slice(5), 160));
-    first.sections.forEach((s) => {
-      if (s.kind === 'cover' && first.model.hero) addPhotoUrl(first.model.hero.stop.photo);
+    first.sections.forEach((section) => {
+      if (section.kind === 'cover' && first.model.hero) addPhotoUrl(first.model.hero.stop.photo);
       if (state.opts.photos) {
-        if (s.kind === 'overview') first.model.highlights.forEach((h) => addPhotoUrl(h.stop.photo));
-        if (s.kind === 'day') s.day.stops.forEach((st) => addPhotoUrl(st.photo));
+        if (section.kind === 'overview') first.model.highlights.forEach((h) => addPhotoUrl(h.stop.photo));
+        if (section.kind === 'day') section.day.stops.forEach((stop) => addPhotoUrl(stop.photo));
       }
     });
-    await A.preload(urls, { signal, onProgress: (d, t) => onProgress(0.04 + 0.22 * (d / t), `Carregando imagens (${d}/${t})`) });
+    await A.preload(urls, { signal, onProgress: (done, total) => onProgress(0.04 + 0.22 * (done / total), `Carregando imagens (${done}/${total})`) });
     checkAbort(signal);
     const ready = await plan(state, trip, { collectMaps: true });
     const mapKeys = [...(ready.mapKeys || [])];
     if (mapKeys.length) {
       let done = 0;
       await Promise.all(mapKeys.map(async (key) => {
-        // as entradas já foram criadas pelo plan(); só aguardamos
         await new Promise((resolve) => {
           const check = () => (A.hasMapSettled(key) ? resolve() : setTimeout(check, 120));
           check();
@@ -341,52 +344,137 @@ const ExportEngine = (() => {
     }
     checkAbort(signal);
 
-    // 2) páginas (com todas as imagens prontas)
     onProgress(0.42, 'Organizando as páginas…');
     const final = await plan(state, trip);
     if (!final.pages.length) throw new Error('Nada para exportar. Selecione ao menos um dia.');
-
-    // 3) renderização página a página
-    const bg = state.colors.bg;
-    const out = [];
-    const inflight = [];
+    const pdfDelivery = state.delivery === 'pdf' && final.pages.length > 1;
+    const out = [], inflight = [];
     for (let i = 0; i < final.pages.length; i++) {
       checkAbort(signal);
       const page = final.pages[i];
-      onProgress(0.45 + 0.5 * (i / final.pages.length), `Gerando ${fmt.kind === 'pdf' ? 'página' : 'imagem'} ${i + 1} de ${final.pages.length}…`);
-      const canvas = await renderCanvas(page, final.fmt, bg);
+      onProgress(0.45 + 0.5 * (i / final.pages.length), `Gerando imagem ${i + 1} de ${final.pages.length}…`);
+      const canvas = await renderCanvas(page, final.fmt, state.colors.bg);
       const entry = { page, width: canvas.width, height: canvas.height, bytes: null };
-      // a codificação (JPEG/PNG) roda em paralelo com o desenho da próxima página; no máximo duas em andamento
-      const encoding = (fmt.kind === 'pdf' ? toBytes(canvas, 'image/jpeg', 0.92) : toBytes(canvas, 'image/png')).then((bytes) => {
+      const encoding = toBytes(canvas, pdfDelivery ? 'image/jpeg' : 'image/png', pdfDelivery ? 0.92 : undefined).then((bytes) => {
         entry.bytes = bytes;
-        canvas.width = canvas.height = 0; // libera memória
+        canvas.width = canvas.height = 0;
       });
-      inflight.push(encoding);
-      out.push(entry);
+      inflight.push(encoding); out.push(entry);
       if (inflight.length >= 2) await inflight.shift();
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
     await Promise.all(inflight);
     checkAbort(signal);
 
-    // 4) arquivo final
     onProgress(0.96, 'Finalizando o arquivo…');
     const base = M.slug(trip.name);
-    const title = `${trip.name} — roteiro`;
-    if (fmt.kind === 'pdf') {
-      const blob = ExportFiles.pdf(out.map((e) => ({ jpeg: e.bytes, width: e.width, height: e.height, pw: fmt.pt[0], ph: fmt.pt[1] })), { title });
-      const suffix = { trip: 'roteiro', overview: 'resumo', day: `dia-${final.sections.find((s) => s.kind === 'day')?.day.number || ''}`, days: 'dias' }[state.scope];
-      return { blob, filename: `${base}-${suffix}.pdf`, count: out.length, kind: 'pdf' };
+    const suffix = { trip: 'roteiro', overview: 'resumo', day: `dia-${final.sections.find((section) => section.kind === 'day')?.day.number || ''}`, days: 'dias' }[state.scope];
+    if (pdfDelivery) {
+      const pages = out.map((entry) => {
+        const pw = final.fmt.pt?.[0] || 576;
+        const ph = final.fmt.pt?.[1] || (entry.height / entry.width) * pw;
+        return { jpeg: entry.bytes, width: entry.width, height: entry.height, pw, ph };
+      });
+      const blob = ExportFiles.pdf(pages, { title: `${trip.name} — roteiro` });
+      return { blob, filename: `${base}-${suffix}-visual.pdf`, count: out.length, kind: 'pdf' };
     }
-    const files = out.map((e) => {
-      const s = e.page.section;
-      const name = s.kind === 'cover' ? 'capa' : s.kind === 'overview' ? 'resumo' : `dia-${s.day.number}`;
-      return { name: `${base}-${name}${e.page.parts > 1 ? `-parte-${e.page.part}` : ''}.png`, data: e.bytes };
+    const files = out.map((entry, index) => {
+      const section = entry.page.section;
+      const name = section.kind === 'cover' ? 'capa'
+        : section.kind === 'overview' ? 'visao-geral'
+          : `dia-${section.day.number}`;
+      return { name: `${base}-${name}${entry.page.parts > 1 ? `-parte-${entry.page.part}` : ''}.png`, data: entry.bytes };
     });
-    if (files.length === 1) return { blob: new Blob([files[0].data], { type: 'image/png' }), filename: files[0].name, count: 1, kind: 'png' };
-    const tag = { trip: 'roteiro', overview: 'resumo', day: `dia-${final.sections.find((s) => s.kind === 'day')?.day.number || ''}`, days: 'dias' }[state.scope];
-    return { blob: ExportFiles.zip(files), filename: `${base}-${tag}-png.zip`, count: files.length, kind: 'zip' };
+    if (files.length === 1) return { blob: new Blob([files[0].data], { type: 'image/png' }), filename: files[0].name, count: 1, kind: 'image' };
+    if (state.delivery === 'separate') return { files, count: files.length, kind: 'separate' };
+    return { blob: ExportFiles.zip(files), filename: `${base}-${suffix}-imagens.zip`, count: files.length, kind: 'zip' };
   }
 
-  return { FORMATS, formatFor, plan, run, ensureFrame, dispose, selectedDays, sectionsFor };
+  async function renderImagePage(page, fmt, bg) {
+    const canvas = await renderCanvas(page, fmt, bg);
+    try {
+      const bytes = await toBytes(canvas, 'image/png');
+      return new Blob([bytes], { type: 'image/png' });
+    } finally { canvas.width = canvas.height = 0; }
+  }
+
+  // ---------- documento textual compartilhado pelo PDF real e pelo copiar texto (sem descrições) ----------
+  function textPlan(state, trip) {
+    const model = M.build(trip), opts = state.opts || {};
+    const blocks = [], lines = [];
+    const add = (block, plain = '') => { blocks.push(block); if (plain !== null) lines.push(plain); };
+    const addBlank = () => { lines.push(''); };
+    const addHeading = (text, plain = text) => add({ type: 'heading', text }, plain);
+    const addMeta = (text, plain = `  ${text}`) => add({ type: 'meta', text }, plain);
+    const addBody = (text, plain = text) => add({ type: 'body', text }, plain);
+    const tripEmoji = model.trip.emoji.startsWith('flag:') ? '🌍' : model.trip.emoji;
+    const fullTrip = state.scope === 'trip';
+    const includeCover = state.format !== 'text' && fullTrip && !!opts.cover;
+    const includeOverview = state.scope === 'overview' || (fullTrip && !!opts.overview);
+    const days = selectedDays(state, model);
+    const totals = model.totals;
+    if (!includeCover && !includeOverview && !days.length) return { model, blocks, text: '', count: 0 };
+
+    if (includeCover) {
+      add({ type: 'cover', title: model.trip.name, subtitle: model.trip.period || '' }, `${tripEmoji} ${model.trip.name}`);
+      if (model.trip.period) lines.push(`📅 ${model.trip.period}`);
+      lines.push('ROTEIRO DE VIAGEM');
+      addBlank();
+    } else {
+      addHeading(`${tripEmoji} ${model.trip.name}`);
+      if (model.trip.period) addMeta(`📅 ${model.trip.period}`, `📅 ${model.trip.period}`);
+    }
+
+    if (includeOverview) {
+      addBlank();
+      add({ type: 'heading', text: 'Visão geral', newPage: includeCover }, '🧭 VISÃO GERAL');
+      const stats = [`${totals.days} ${totals.days === 1 ? 'dia' : 'dias'}`, `${totals.stops} ${totals.stops === 1 ? 'parada' : 'paradas'}`];
+      if (opts.duration && totals.visitLabel) stats.push(`${totals.visitLabel} de visitas`);
+      if (opts.legs && totals.driveLabel) stats.push(`${totals.driveLabel} em deslocamento`);
+      if (opts.legs && totals.kmLabel) stats.push(`${totals.kmLabel} percorridos`);
+      addBody(stats.join(' · '), `📊 ${stats.join(' · ')}`);
+      model.days.forEach((day) => {
+        const title = `${day.numberLabel}${day.title ? ` · ${day.title}` : ''}`;
+        const details = [day.dateLong, `${day.stops.length} ${day.stops.length === 1 ? 'parada' : 'paradas'}`].filter(Boolean).join(' · ');
+        add({ type: 'subheading', text: title }, `• ${title}`);
+        if (details) addMeta(details, `  ${details}`);
+      });
+      addBlank();
+    }
+
+    days.forEach((day, dayIndex) => {
+      const dayTitle = `${day.numberLabel}${day.title ? ` · ${day.title}` : ''}`;
+      addBlank();
+      add({ type: 'heading', text: dayTitle, newPage: includeCover || includeOverview || dayIndex > 0 }, `📅 ${dayTitle}`);
+      if (day.dateLong) addMeta(day.dateLong, `📆 ${day.dateLong}`);
+      const dayStats = [`${day.stops.length} ${day.stops.length === 1 ? 'parada' : 'paradas'}`];
+      if (opts.duration && day.visitLabel) dayStats.push(`${day.visitLabel} de visitas`);
+      if (opts.legs && day.driveLabel) dayStats.push(`${day.driveLabel} em deslocamento`);
+      if (opts.legs && day.kmLabel) dayStats.push(day.kmLabel);
+      addMeta(dayStats.join(' · '), `📊 ${dayStats.join(' · ')}`);
+
+      if (!day.stops.length) {
+        addBody('Nenhuma parada cadastrada.', '  Nenhuma parada cadastrada.');
+        return;
+      }
+      day.stops.forEach((stop) => {
+        const time = opts.times && stop.time
+          ? (opts.duration && stop.endTime ? `${stop.time}–${stop.endTime}` : stop.time) : '';
+        const details = [];
+        if (opts.duration && stop.stayLabel) details.push(`⏱️ ${stop.stayLabel} no local`);
+        if (opts.legs && stop.leg) {
+          const leg = [stop.leg.emoji, stop.leg.label, stop.leg.minLabel, stop.leg.kmLabel].filter(Boolean).join(' · ');
+          if (leg) details.push(`Deslocamento: ${leg}`);
+        }
+        const title = `${stop.emoji} ${stop.name}`;
+        const plainTitle = `${time || '        '}  │  ${title}`;
+        add({ type: 'stop', text: title, time, details: details.map((value) => value.replace(/^[^ ]+\s/, '')) }, plainTitle);
+        details.forEach((detail) => lines.push(`    ${detail}`));
+        addBlank();
+      });
+    });
+    return { model, blocks, text: lines.join('\n').trim() + '\n', count: lines.join('\n').length };
+  }
+
+  return { FORMATS, formatFor, plan, run, renderImagePage, textPlan, ensureFrame, dispose, selectedDays, sectionsFor };
 })();

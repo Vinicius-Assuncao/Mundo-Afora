@@ -11,6 +11,7 @@ const MAP_STYLES = {
 };
 let activeMapStyle = 'osm';
 let mapPickMode = false;
+let mapPickPurpose = 'stop';
 let mapPickMarker = null;
 let styleViewportContext = null;
 
@@ -19,6 +20,7 @@ function mapContextKey(trip) {
   return JSON.stringify([
     trip.id,
     overview ? 'overview' : dayIdx,
+    trip.accommodation ? [trip.accommodation.lat, trip.accommodation.lon] : null,
     days.map((day) => day.stops.map((stop) => [stop.id, stop.lat, stop.lon])),
   ]);
 }
@@ -139,9 +141,11 @@ function initMap() {
     map.getContainer().classList.remove('map-picking');
     if (mapPickMarker) map.removeLayer(mapPickMarker);
     mapPickMarker = L.marker([lat, lng], { keyboard: false }).addTo(map);
-    const button = document.querySelector('#pickMapPoint');
+    const purpose = mapPickPurpose;
+    mapPickPurpose = 'stop';
+    const button = purpose === 'stop' ? document.querySelector('#pickMapPoint') : null;
     if (button) { button.classList.remove('active'); button.disabled = true; button.textContent = 'Reconhecendo local…'; }
-    window.handleMapPointSelection?.(lat, lng).finally(() => {
+    Promise.resolve(window.handleMapPointSelection?.(lat, lng, purpose)).finally(() => {
       if (mapPickMarker) { map.removeLayer(mapPickMarker); mapPickMarker = null; }
       if (button) { button.disabled = false; button.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">add_location_alt</span> Escolher ponto no mapa'; }
     });
@@ -160,12 +164,51 @@ function tipHtml(s, day) {
   </div>`;
 }
 
+function accommodationTipHtml(stay) {
+  return `<div class="tip stay-tip"><div class="tip-icon stay-tip-icon">🏠</div><div class="tip-body"><b>${esc(stay.name || 'Hospedagem')}</b><span>Hospedagem da viagem</span></div></div>`;
+}
+
 function drawMap(t, options = {}) {
   layer.clearLayers();
   const pts = [];
   const days = overview ? t.days : [t.days[dayIdx]];
+  const stay = t.accommodation && Number.isFinite(Number(t.accommodation.lat)) && Number.isFinite(Number(t.accommodation.lon))
+    ? t.accommodation : null;
   const preserveStyleViewport = styleViewportContext === mapContextKey(t);
   if (styleViewportContext && !preserveStyleViewport) styleViewportContext = null;
+
+  // A hospedagem aparece em todas as visualizações; seus trajetos ficam restritos ao dia aberto.
+  if (stay) {
+    const stayLL = [Number(stay.lat), Number(stay.lon)];
+    pts.push(stayLL);
+    if (!overview) {
+      const day = t.days[dayIdx];
+      if (day?.stops?.length && day.accommodationRouteEnabled !== false) {
+        const signature = typeof accommodationRouteSignature === 'function'
+          ? accommodationRouteSignature(t, day) : '';
+        const route = day.accommodationRoute?.signature === signature ? day.accommodationRoute : null;
+        const first = day.stops[0], last = day.stops[day.stops.length - 1];
+        const outbound = route?.outboundGeo || [stayLL, [Number(first.lat), Number(first.lon)]];
+        const returning = route?.returnGeo || [[Number(last.lat), Number(last.lon)], stayLL];
+        const commuteStyle = { color: day.color, weight: 3.5, opacity: .72, dashArray: '5 7', lineCap: 'round', lineJoin: 'round', interactive: false };
+        L.polyline(outbound, { ...commuteStyle, pane: 'overlayPane' }).addTo(layer);
+        L.polyline(returning, { ...commuteStyle, pane: 'overlayPane' }).addTo(layer);
+      }
+    }
+    const stayColor = !overview && t.days[dayIdx] ? t.days[dayIdx].color : '#245d72';
+    L.marker(stayLL, {
+      icon: L.divIcon({
+        className: 'stay-marker-wrap',
+        html: `<div class="stay-pin" style="--stay-color:${stayColor}"><span class="material-symbols-outlined" aria-hidden="true">hotel</span></div>`,
+        iconSize: [36, 36], iconAnchor: [18, 18],
+      }),
+      keyboard: false,
+      zIndexOffset: 1000,
+    }).bindTooltip(accommodationTipHtml(stay), {
+      className: 'map-tip stay-map-tip', direction: 'top', offset: [0, -18], opacity: 1,
+    }).addTo(layer);
+  }
+
   days.filter(Boolean).forEach((d, di) => {
     const dayRealIndex = overview ? t.days.indexOf(d) : dayIdx;
     d.stops.forEach((s, i) => {
@@ -212,17 +255,21 @@ function focusStop(dayI, stopId) {
 
 
 
-function startMapPointSelection() {
+function startMapPointSelection(purpose = 'stop') {
   if (!map) return;
+  mapPickPurpose = purpose;
   mapPickMode = true;
   map.getContainer().classList.add('map-picking');
-  const button = document.querySelector('#pickMapPoint');
+  const button = purpose === 'stop' ? document.querySelector('#pickMapPoint') : null;
   if (button) { button.classList.add('active'); button.textContent = 'Seleção ativa — clique no mapa'; }
   setTimeout(() => map.invalidateSize({ animate: false }), 80);
 }
 function cancelMapPointSelection() {
+  const purpose = mapPickPurpose;
+  mapPickPurpose = 'stop';
   mapPickMode = false;
   if (map) map.getContainer().classList.remove('map-picking');
-  const button = document.querySelector('#pickMapPoint');
+  const button = purpose === 'stop' ? document.querySelector('#pickMapPoint') : null;
   if (button) { button.classList.remove('active'); button.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">add_location_alt</span> Escolher ponto no mapa'; }
+  if (purpose === 'accommodation') window.handleMapPointSelectionCancelled?.();
 }

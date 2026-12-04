@@ -1,4 +1,6 @@
 // ---------- eventos ----------
+let accommodationDialogState = null;
+let accommodationSearchResults = [];
 $('#brandBtn').onclick = goHome;
 $('#backBtn').onclick = goHome;
 $('#newTripBtn').onclick = () => openDialog(null);
@@ -95,6 +97,9 @@ $('#daysNav').onclick = (e) => {
 $('#overviewDays').onclick = (e) => {
   const t = cur();
   if (e.target.closest('[data-act="addDay"]')) return $('#daysNav [data-act="addDay"]').click();
+  if (e.target.closest('[data-act="addAccommodation"]')) return openAccommodationDialog(null);
+  if (e.target.closest('[data-act="editAccommodation"]')) return openAccommodationDialog(t?.accommodation || null);
+  if (e.target.closest('[data-act="removeAccommodation"]')) return removeAccommodation();
   const card = e.target.closest('.overview-day[data-day]');
   if (!card) return;
   dayIdx = +card.dataset.day; overview = false; renderTrip();
@@ -210,6 +215,35 @@ function updateStopTimingDisplay(d, index) {
     if (affectedStop) updateStopWarning(affectedStop, warningIndex, warningIndices);
   });
 }
+
+$('#summary').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-act="toggleAccommodationRoute"]');
+  if (!button) return;
+  const trip = cur();
+  const day = trip?.days?.[dayIdx];
+  if (!day || !trip?.accommodation) return;
+  day.accommodationRouteEnabled = day.accommodationRouteEnabled === false;
+  if (!day.accommodationRouteEnabled) delete day.accommodationRoute;
+  save();
+  if (day.accommodationRouteEnabled) refreshAccommodationRoute(trip, day);
+  else renderTrip();
+});
+
+$('#summary').addEventListener('change', (event) => {
+  const control = event.target.closest('[data-accommodation-mode]');
+  if (!control) return;
+  const trip = cur();
+  const day = trip?.days?.[dayIdx];
+  const direction = control.dataset.accommodationMode;
+  if (!day || !trip?.accommodation || !['outbound', 'returning'].includes(direction) || !MODES[control.value]) return;
+
+  const modes = getAccommodationModes(day, trip);
+  modes[direction] = control.value;
+  day.accommodationTransport = modes;
+  delete day.accommodationRoute;
+  save();
+  refreshAccommodationRoute(trip, day);
+});
 
 $('#stops').addEventListener('change', (e) => {
   const el = e.target, t = cur(), d = t.days[dayIdx];
@@ -451,10 +485,152 @@ $('#pickMapPoint').onclick = () => {
     return;
   }
   setTripLayout('split');
-  startMapPointSelection();
+  startMapPointSelection('stop');
   setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 300);
   toast('Agora clique na localização desejada no mapa.');
 };
+
+function renderAccommodationDialog() {
+  const state = accommodationDialogState;
+  if (!state) return;
+  $('#accommodationName').value = state.name || '';
+  $('#accommodationAddress').value = state.searchText || state.place?.address || '';
+  const place = state.place;
+  $('#accommodationPlaceLabel').textContent = place
+    ? `${place.address || place.name || 'Localização selecionada'} · ${Number(place.lat).toFixed(5)}, ${Number(place.lon).toFixed(5)}`
+    : 'Nenhuma localização selecionada.';
+  $('#accommodationResults').innerHTML = accommodationSearchResults.map((place, index) => `
+    <button type="button" class="stay-search-result ${state.place && Number(state.place.lat) === Number(place.lat) && Number(state.place.lon) === Number(place.lon) ? 'selected' : ''}" data-stay-result="${index}">
+      <span class="material-symbols-outlined" aria-hidden="true">location_on</span>
+      <span><b>${esc(place.name)}</b><small>${esc(place.address || '')}</small></span>
+    </button>`).join('');
+  $('#accommodationTitle').textContent = state.editing ? 'Editar hospedagem' : 'Adicionar hospedagem';
+}
+
+function openAccommodationDialog(accommodation) {
+  if (typeof Offline !== 'undefined' && Offline.isViewOnly()) return toast('A visualização offline não permite editar a hospedagem.');
+  accommodationDialogState = {
+    editing: !!accommodation,
+    name: accommodation?.name || '',
+    searchText: accommodation?.address || '',
+    place: accommodation ? {
+      name: accommodation.name || '', address: accommodation.address || '',
+      lat: Number(accommodation.lat), lon: Number(accommodation.lon),
+    } : null,
+  };
+  accommodationSearchResults = [];
+  renderAccommodationDialog();
+  $('#accommodationDlg').showModal();
+  setTimeout(() => $('#accommodationName').focus(), 50);
+}
+
+function captureAccommodationDialog() {
+  if (!accommodationDialogState) return;
+  accommodationDialogState.name = $('#accommodationName').value.trim();
+  accommodationDialogState.searchText = $('#accommodationAddress').value.trim();
+}
+
+$('#accommodationSearch').onclick = async () => {
+  captureAccommodationDialog();
+  const query = accommodationDialogState.searchText;
+  if (!query) return toast('Digite um endereço ou local para buscar.');
+  const button = $('#accommodationSearch');
+  button.disabled = true;
+  button.textContent = 'Buscando…';
+  try {
+    accommodationSearchResults = await searchPlaces(query);
+    if (!accommodationSearchResults.length) toast('Nenhum endereço encontrado. Tente refinar a busca.');
+    renderAccommodationDialog();
+  } catch (error) {
+    toast(error.message || 'Não foi possível buscar esse endereço.');
+  } finally {
+    button.disabled = false;
+    button.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">search</span> Buscar';
+  }
+};
+
+$('#accommodationAddress').oninput = () => {
+  if (!accommodationDialogState) return;
+  accommodationDialogState.searchText = $('#accommodationAddress').value.trim();
+  // Ao editar o endereço, exige uma nova escolha para não salvar coordenadas antigas.
+  accommodationDialogState.place = null;
+  $('#accommodationPlaceLabel').textContent = 'Busque e selecione um endereço ou marque no mapa.';
+};
+
+$('#accommodationCancel').onclick = () => {
+  accommodationDialogState = null;
+  $('#accommodationDlg').close();
+};
+
+$('#accommodationResults').onclick = (event) => {
+  const result = event.target.closest('[data-stay-result]');
+  if (!result || !accommodationDialogState) return;
+  captureAccommodationDialog();
+  const place = accommodationSearchResults[Number(result.dataset.stayResult)];
+  if (!place) return;
+  accommodationDialogState.place = place;
+  if (!accommodationDialogState.name) accommodationDialogState.name = place.name || '';
+  renderAccommodationDialog();
+};
+
+$('#accommodationMapPick').onclick = () => {
+  if (!accommodationDialogState) return;
+  captureAccommodationDialog();
+  $('#accommodationDlg').close();
+  setTripLayout('split');
+  startMapPointSelection('accommodation');
+  toast('Clique no mapa para marcar a localização da hospedagem.');
+  setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 250);
+};
+
+$('#accommodationSave').onclick = () => {
+  captureAccommodationDialog();
+  const state = accommodationDialogState;
+  if (!state?.name) return toast('Informe um nome para a hospedagem.');
+  if (!state.place || !Number.isFinite(Number(state.place.lat)) || !Number.isFinite(Number(state.place.lon))) {
+    return toast('Escolha um endereço nos resultados ou marque o local no mapa.');
+  }
+  const trip = cur();
+  if (!trip) return;
+  const legacyMode = MODES[trip.accommodation?.transport] ? trip.accommodation.transport : 'walk';
+  trip.days.forEach((day) => {
+    // Preserva como padrão o meio de transporte escolhido na versão anterior.
+    const modes = getAccommodationModes(day, trip);
+    day.accommodationTransport = {
+      outbound: modes.outbound || legacyMode,
+      returning: modes.returning || legacyMode,
+    };
+    delete day.accommodationRoute;
+  });
+  trip.accommodation = {
+    name: state.name,
+    lat: Number(state.place.lat),
+    lon: Number(state.place.lon),
+    address: state.place.address || state.place.name || '',
+  };
+  accommodationDialogState = null;
+  $('#accommodationDlg').close();
+  save();
+  renderTrip();
+  toast('Hospedagem salva.', 'ok');
+};
+
+async function removeAccommodation() {
+  const trip = cur();
+  if (!trip?.accommodation) return;
+  const confirmed = await askConfirm({
+    title: 'Remover hospedagem',
+    message: `Remover “${trip.accommodation.name || 'Hospedagem'}” da viagem? Os trajetos de ida e volta também serão removidos.`,
+    confirmText: 'Remover hospedagem',
+    icon: 'delete',
+  });
+  if (!confirmed) return;
+  delete trip.accommodation;
+  trip.days.forEach((day) => { delete day.accommodationRoute; });
+  save();
+  renderTrip();
+  toast('Hospedagem removida.');
+}
 
 function askPointDialog({ title, message = '', value = '', confirmText = 'Adicionar', cancelText = 'Cancelar', showInput = true }) {
   const dlg = $('#pointDlg');
@@ -501,7 +677,41 @@ function askPointDialog({ title, message = '', value = '', confirmText = 'Adicio
   });
 }
 
-window.handleMapPointSelection = async (lat, lon) => {
+window.handleMapPointSelectionCancelled = () => {
+  if (!accommodationDialogState) return;
+  renderAccommodationDialog();
+  $('#accommodationDlg').showModal();
+};
+
+window.handleMapPointSelection = async (lat, lon, purpose = 'stop') => {
+  if (purpose === 'accommodation') {
+    let place;
+    try {
+      place = await reversePlace(lat, lon);
+    } catch (error) {
+      const custom = await askPointDialog({
+        title: 'Nomeie a hospedagem',
+        message: `${error.message || 'Não foi possível identificar o endereço.'} Informe um nome para este local.`,
+        confirmText: 'Usar localização',
+      });
+      if (!custom) {
+        renderAccommodationDialog();
+        $('#accommodationDlg').showModal();
+        toast('Localização não selecionada.');
+        return;
+      }
+      place = { name: custom, address: custom, lat, lon };
+    }
+    if (!accommodationDialogState) accommodationDialogState = { editing: false, name: '', transport: 'walk', searchText: '', place: null };
+    accommodationDialogState.place = place;
+    accommodationDialogState.searchText = place.address || place.name || '';
+    if (!accommodationDialogState.name) accommodationDialogState.name = place.name || '';
+    accommodationSearchResults = [];
+    renderAccommodationDialog();
+    $('#accommodationDlg').showModal();
+    toast('Localização da hospedagem selecionada.', 'ok');
+    return;
+  }
   let place;
   try {
     place = await reversePlace(lat, lon);
