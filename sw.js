@@ -1,4 +1,4 @@
-const CACHE = 'mundo-afora-v23';
+const CACHE = 'mundo-afora-v24';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.json', 'icon.png',
   'css/base.css', 'css/home.css', 'css/itinerary.css', 'css/map.css', 'css/dialogs.css', 'css/responsive.css',
   'js/state.js', 'js/services.js', 'js/routing.js', 'js/views.js', 'js/map.js', 'js/dialogs.js', 'js/cloud.js', 'js/events.js', 'js/wikimedia-ui.js', 'css/cloud.css',
@@ -8,7 +8,7 @@ const SHELL = ['./', 'index.html', 'config.js', 'manifest.json', 'icon.png',
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
-  self.skipWaiting();
+  // A nova versão aguarda o usuário confirmar a atualização.
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
@@ -49,4 +49,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   e.respondWith(fetch(req).catch(() => caches.match(req)));
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });

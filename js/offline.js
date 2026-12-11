@@ -80,6 +80,61 @@ const Offline = (() => {
     if (e.target && e.target.tagName === 'IMG') e.target.classList.add('img-failed');
   }, true);
 
+  // ---------- atualização do aplicativo via Service Worker ----------
+  function setupAppUpdates() {
+    if (!('serviceWorker' in navigator)) return;
+    const bar = $('#updateBar');
+    const button = $('#updateBtn');
+    let registration = null;
+    let reloadAfterUpdate = false;
+
+    const showUpdate = () => {
+      if (bar) bar.classList.remove('hidden');
+    };
+
+    const watchRegistration = (reg) => {
+      registration = reg;
+      if (registration.waiting && navigator.serviceWorker.controller) showUpdate();
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
+        });
+      });
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!reloadAfterUpdate) return;
+      reloadAfterUpdate = false;
+      window.location.reload();
+    });
+
+    if (button) button.addEventListener('click', () => {
+      const waiting = registration && registration.waiting;
+      if (!waiting) {
+        if (registration) registration.update().catch(() => {});
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Atualizando…';
+      reloadAfterUpdate = true;
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+    });
+
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      watchRegistration(reg);
+      // Verifica se há uma versão nova mesmo quando a aba ficou aberta por muito tempo.
+      if (navigator.onLine) reg.update().catch(() => {});
+      window.addEventListener('online', () => reg.update().catch(() => {}));
+      window.setInterval(() => {
+        if (navigator.onLine) reg.update().catch(() => {});
+      }, 60 * 60 * 1000);
+    }).catch(() => {});
+  }
+
+  setupAppUpdates();
+
   apply();
   return { isOffline, isViewOnly, onTripShown, apply };
 })();

@@ -63,3 +63,21 @@ body.view-only .stop-photo.ph small { display: none; }
 }
 
 body.view-only .overview-accommodation-actions { display: none !important; }
+
+
+/* aviso de nova versão do aplicativo */
+.update-bar {
+  display: flex; align-items: center; gap: 11px; padding: 10px 18px;
+  background: #e8f1ff; color: #173b68; border-bottom: 1px solid #c8daf3;
+  font-size: .88rem; line-height: 1.4;
+}
+.update-bar > .material-symbols-outlined { font-size: 1.35rem; flex: none; }
+.update-message { flex: 1; min-width: 0; }
+.update-message strong { font-weight: 800; }
+.update-btn { flex: none; padding: 7px 15px; background: #245a96; color: #fff; border-color: #245a96; }
+.update-btn:hover { background: #194777; border-color: #194777; }
+.update-btn:disabled { opacity: .7; cursor: wait; }
+@media (max-width: 560px) {
+  .update-bar { gap: 8px; padding: 9px 12px; font-size: .8rem; }
+  .update-btn { padding: 7px 11px; }
+}
