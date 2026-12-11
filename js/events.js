@@ -196,6 +196,8 @@ function updateStopTimingDisplay(d, index) {
   const stop = d.stops[index];
   const card = [...$('#stops').children].find((item) => item.dataset.id === stop.id);
   if (!card) return;
+  const timeInput = card.querySelector('[data-f="time"]');
+  if (timeInput) timeInput.value = stop.time || '';
   const chips = card.querySelector('.stop-chips');
   let timeChip = chips.querySelector('.chip.time');
   if (stop.time) {
@@ -215,6 +217,25 @@ function updateStopTimingDisplay(d, index) {
     if (affectedStop) updateStopWarning(affectedStop, warningIndex, warningIndices);
   });
 }
+
+function addAccommodationStop() {
+  if (typeof Offline !== 'undefined' && Offline.isViewOnly()) return toast('A visualização offline não permite editar paradas.');
+  const trip = cur(), day = trip?.days?.[dayIdx], stay = trip?.accommodation;
+  if (!day || !stay) return;
+  if (!Number.isFinite(Number(stay.lat)) || !Number.isFinite(Number(stay.lon))) {
+    return toast('A hospedagem não tem uma localização válida.');
+  }
+  day.stops.push({
+    id: uid(), name: stay.name || 'Hospedagem', lat: Number(stay.lat), lon: Number(stay.lon),
+    time: '', stay: 0, transport: 'walk', isAccommodation: true,
+  });
+  fixLegs(day);
+  save();
+  renderTrip();
+  if (day.stops.length > 1 && hasKey() && navigator.onLine) reroute(day);
+}
+
+$('#accommodationStopAddBtn').addEventListener('click', addAccommodationStop);
 
 $('#summary').addEventListener('click', (event) => {
   const button = event.target.closest('[data-act="toggleAccommodationRoute"]');
@@ -273,6 +294,24 @@ $('#stops').addEventListener('change', (e) => {
   if (f === 'transport' && i > 0) return withBusy(() => legFor(d, i));
   save(); renderTrip();
 });
+
+function autoArrivalTime(day, index) {
+  let previous = -1;
+  for (let i = index - 1; i >= 0; i--) {
+    if (day.stops[i].time) { previous = i; break; }
+  }
+  if (previous < 0) return '';
+  let minute = toMin(day.stops[previous].time) + Math.max(0, Math.round(Number(day.stops[previous].stay) || 0));
+  for (let i = previous + 1; i <= index; i++) {
+    if (day.stops[i].legMin == null) return '';
+    minute += Math.round(day.stops[i].legMin);
+    if (i < index) {
+      minute += Math.max(0, Math.round(Number(day.stops[i].stay) || 0));
+    }
+  }
+  minute = ((minute % 1440) + 1440) % 1440;
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
 
 function saveStopRename(stopId, value) {
   const d = cur().days[dayIdx];
@@ -369,6 +408,14 @@ $('#stops').onclick = (e) => {
   const d = cur().days[dayIdx];
   const idx = d.stops.findIndex((s) => s.id === b.dataset.id);
   if (idx < 0) return;
+  if (b.dataset.act === 'autoArrival') {
+    const time = autoArrivalTime(d, idx);
+    if (!time) return toast('Defina o horário da parada anterior e calcule os trajetos para usar o Auto.');
+    d.stops[idx].time = time;
+    save();
+    updateStopTimingDisplay(d, idx);
+    return;
+  }
   if (b.dataset.act === 'dismissWarning') {
     d.stops[idx].warningDismissed = true;
     save();
@@ -593,6 +640,9 @@ $('#accommodationSave').onclick = () => {
   const trip = cur();
   if (!trip) return;
   const legacyMode = MODES[trip.accommodation?.transport] ? trip.accommodation.transport : 'walk';
+  const accommodationChanged = !trip.accommodation
+    || Number(trip.accommodation.lat) !== Number(state.place.lat)
+    || Number(trip.accommodation.lon) !== Number(state.place.lon);
   trip.days.forEach((day) => {
     // Preserva como padrão o meio de transporte escolhido na versão anterior.
     const modes = getAccommodationModes(day, trip);
@@ -600,7 +650,19 @@ $('#accommodationSave').onclick = () => {
       outbound: modes.outbound || legacyMode,
       returning: modes.returning || legacyMode,
     };
-    delete day.accommodationRoute;
+    day.stops.forEach((stop, index) => {
+      if (!isAccommodationStop(stop)) return;
+      stop.name = state.name;
+      if (accommodationChanged) {
+        stop.lat = Number(state.place.lat);
+        stop.lon = Number(state.place.lon);
+        clearLeg(stop);
+        if (day.stops[index + 1]) clearLeg(day.stops[index + 1]);
+      }
+    });
+    if (accommodationChanged) {
+      delete day.accommodationRoute;
+    }
   });
   trip.accommodation = {
     name: state.name,
@@ -612,6 +674,7 @@ $('#accommodationSave').onclick = () => {
   $('#accommodationDlg').close();
   save();
   renderTrip();
+  if (accommodationChanged && hasKey() && navigator.onLine) reroute(...trip.days);
   toast('Hospedagem salva.', 'ok');
 };
 
@@ -626,9 +689,18 @@ async function removeAccommodation() {
   });
   if (!confirmed) return;
   delete trip.accommodation;
-  trip.days.forEach((day) => { delete day.accommodationRoute; });
+  trip.days.forEach((day) => {
+    day.stops = day.stops.filter((stop, index) => {
+      if (!isAccommodationStop(stop)) return true;
+      if (day.stops[index + 1]) clearLeg(day.stops[index + 1]);
+      return false;
+    });
+    fixLegs(day);
+    delete day.accommodationRoute;
+  });
   save();
   renderTrip();
+  if (hasKey() && navigator.onLine) reroute(...trip.days);
   toast('Hospedagem removida.');
 }
 

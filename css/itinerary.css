@@ -84,6 +84,10 @@
 .day-accommodation-heading > .material-symbols-outlined { color: var(--day-route-color); font-size: 1.15rem; }
 .day-accommodation-heading b { font-size: .82rem; }
 .day-accommodation-heading small { color: var(--muted); font-size: .72rem; margin-left: auto; }
+.day-accommodation-heading .accommodation-route-toggle { margin-left: auto; }
+.day-accommodation-heading .accommodation-route-toggle.danger { color: #9b2c2c; }
+.day-accommodation-heading .accommodation-route-toggle.danger:hover { color: #8f1722; background: #fff0f1; }
+.accommodation-stop-add { flex: 0 0 auto; }
 .day-accommodation-routes label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: .72rem; font-weight: 600; }
 .day-accommodation-routes select { width: 100%; min-width: 0; min-height: 36px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-size: .8rem; }
 @media (max-width: 560px) {
@@ -109,6 +113,18 @@ ol#stops { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
   z-index: 2;
 }
 .stop:hover { box-shadow: 0 8px 22px rgba(31,58,95,.10); }
+.accommodation-stop { border-radius: 12px; background: #fbfcfd; box-shadow: none; }
+.accommodation-stop:hover { box-shadow: 0 3px 10px rgba(31,58,95,.06); }
+.accommodation-stop-body { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 8px 14px 4px 18px; }
+.accommodation-stop-body > .material-symbols-outlined {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--c, var(--azul)); color: #fff; font-size: 1.1rem;
+  box-shadow: 0 2px 6px rgba(0,0,0,.15);
+}
+.accommodation-stop-body b { flex: 1; min-width: 0; color: var(--azul-e); font-size: 1rem; font-weight: 700; line-height: 1.25; }
+.accommodation-stop-body .btn { flex: none; }
+.accommodation-stop-content { padding: 4px 14px 14px 16px; }
 .stop.hl { border-color: var(--azul); box-shadow: 0 0 0 3px rgba(47,93,138,.28); }
 .stop-photo {
   width: 100%; height: 132px; object-fit: cover; display: block;
@@ -151,6 +167,11 @@ ol#stops { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .stop-chips .chip.leg { background: #eaf2ea; color: var(--verde-e); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .fields label { font-size: .74rem; color: var(--muted); display: grid; gap: 4px; font-weight: 600; }
+.arrival-field { min-width: 0; display: grid; gap: 4px; color: var(--muted); font-size: .74rem; font-weight: 600; }
+.arrival-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.arrival-label label { color: inherit; font: inherit; }
+.arrival-auto { border: 0; padding: 1px 5px; border-radius: 5px; background: transparent; color: var(--azul); font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
+.arrival-auto:hover { background: #eaf2f8; color: var(--azul-e); }
 .fields label.wide { grid-column: 1 / -1; }
 .fields input, .fields select { padding: 8px 10px; font-size: .9rem; }
 .warn {
@@ -428,7 +449,7 @@ details.info small { color: var(--muted); display: block; margin-top: 6px; }
 .summary .chip { background: #edf4f3; color: #285b54; }
 .stop { border-color: #e3e9ee; border-radius: 15px; box-shadow: 0 1px 4px rgba(20,48,72,.035); }
 .stop:hover { box-shadow: 0 7px 18px rgba(20,48,72,.08); }
-.stop-body { padding: 13px 14px 14px 18px; }
+.stop-body { padding: 0px 14px 14px 18px; }
 .stop-chips .chip { color: #586b7b; background: #f1f4f6; }
 .stop-chips .chip.time { color: #28577a; background: #eaf2f8; }
 .stop-chips .chip.leg { color: #286257; background: #eaf4f0; }

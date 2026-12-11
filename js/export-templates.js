@@ -10,14 +10,75 @@ const ExportTemplates = (() => {
   const stayText = (ctx, s) => (ctx.opts.duration ? s.stayLabel : '');
   const legText = (ctx, s) => (ctx.opts.legs && s.leg
     ? [`${s.leg.emoji} ${s.leg.label}`, s.leg.minLabel, s.leg.kmLabel].filter(Boolean).join(' · ') : '');
+  const routeLegText = (leg) => leg
+    ? [leg.emoji, leg.modeLabel, leg.minLabel, leg.kmLabel].filter(Boolean).join(' · ') : '';
+  function accommodationOverview(ctx, cls) {
+    const stay = ctx.model.trip.accommodation;
+    if (!stay) return '';
+    return `<div class="xp-accommodation-overview ${cls}-accommodation-overview"><span class="xp-accommodation-icon">⌂</span>
+      <div><b>Hospedagem</b><strong>${E(stay.name)}</strong>${stay.address ? `<small>${E(stay.address)}</small>` : ''}</div></div>`;
+  }
+  function accommodationRouteItem(ctx, day, direction, cls) {
+    if (!ctx.opts.legs) return '';
+    const leg = direction === 'outbound' ? day.accommodationOutbound : day.accommodationReturn;
+    if (!leg) return '';
+    const edgeStop = direction === 'outbound' ? day.stops[0] : day.stops[day.stops.length - 1];
+    if (edgeStop?.isAccommodation) return '';
+    const stay = ctx.model.trip.accommodation;
+    return accommodationStop(ctx, {
+      name: stay?.name || 'Hospedagem',
+      dayColor: day.color,
+      leg: { emoji: leg.emoji, label: leg.modeLabel, minLabel: leg.minLabel, kmLabel: leg.kmLabel },
+    }, cls, direction);
+  }
+  function accommodationStop(ctx, stop, cls, direction = '') {
+    const time = timeText(ctx, stop);
+    const stay = stayText(ctx, stop);
+    const leg = direction ? routeLegText(stop.leg) : legText(ctx, stop);
+    const tag = direction === 'outbound' ? 'Ida · hospedagem'
+      : direction === 'return' ? 'Volta · hospedagem' : 'Hospedagem';
+    const meta = [time, stay].filter(Boolean).join(' · ');
+    if (cls === 'e') {
+      return `<article class="e-stop e-accommodation-entry" style="--xp-day:${E(stop.dayColor || '')}">
+        ${leg ? `<div class="e-leg"><span class="e-legline"></span><span>${E(direction ? `${tag} · ${leg}` : leg)}</span></div>` : ''}
+        <div class="e-row"><div class="e-n">⌂</div><div class="e-info">
+          ${time ? `<div class="e-time">${E(time)}</div>` : ''}<small class="e-stay-tag">${E(tag)}</small>
+          <h3 class="e-name">${E(stop.name)}</h3>${meta && stay ? `<div class="e-meta">${E(stay)}</div>` : ''}
+        </div></div></article>`;
+    }
+    if (cls === 'o') {
+      return `<article class="o-stop o-accommodation-entry">
+        <div class="o-tcol">${time ? `<b>${E(time)}</b>` : direction ? `<b class="o-stay-direction">${E(direction === 'outbound' ? 'Ida' : 'Volta')}</b>` : '<b class="o-notime">—</b>'}
+          ${time && ctx.opts.duration && stop.endTime ? `<small>até ${E(stop.endTime)}</small>` : ''}</div>
+        <div class="o-rail"><span class="o-stay-marker">⌂</span></div>
+        <div class="o-body">${leg ? `<div class="o-leg">${E(direction ? `${tag} · ${leg}` : leg)}</div>` : ''}
+          <div class="o-card o-stay-card"><div class="o-ctx"><small class="o-stay-tag">${E(tag)}</small><h3>${E(stop.name)}</h3>
+            ${stay ? `<div class="o-chips"><span>⏱ ${E(stay)}</span></div>` : ''}</div></div>
+        </div></article>`;
+    }
+    if (cls === 'c') {
+      return `<article class="c-stop c-accommodation-entry" style="--xp-day:${E(stop.dayColor || '')}">
+        ${leg ? `<div class="c-leg">${E(direction ? `${tag} · ${leg}` : leg)}</div>` : ''}
+        <div class="c-card c-stay-card"><div class="c-emo c-stay-emo">⌂</div>
+          <div class="c-tx"><small class="c-stay-tag">${E(tag)}</small><h3>${E(stop.name)}</h3>
+            <div class="c-chips">${time ? `<span class="c-time">🕒 ${E(time)}</span>` : ''}${stay ? `<span>⏱ ${E(stay)}</span>` : ''}</div>
+          </div></div></article>`;
+    }
+    return `<article class="d-stop d-accommodation-entry ${direction ? `d-accommodation-${direction}` : ''}">
+      ${leg ? `<div class="d-leg">${E(direction ? `${tag} · ${leg}` : leg)}</div>` : ''}
+      <div class="d-row"><span class="d-stay-icon">⌂</span><div class="d-tx">
+        <small class="d-stay-tag">${E(tag)}</small><h3>${E(stop.name)}</h3>
+        ${meta ? `<div class="d-meta">${E(meta)}</div>` : ''}
+      </div></div></article>`;
+  }
   const bg = (src) => (src ? `background-image:url('${src}')` : '');
   const photoBox = (ph, cls, s) => `<div class="xp-photo ${cls} ${ph ? (ph.loading ? 'is-loading' : '') : 'is-empty'}" style="${ph ? bg(ph.src) : ''}">${ph ? '' : `<span>${E(s.emoji)}</span>`}</div>`;
   const pad2 = (n) => String(n).padStart(2, '0');
 
   function summaryParts(ctx, d) {
     const o = ctx.opts;
-    const parts = [`${d.stops.length} ${d.stops.length === 1 ? 'parada' : 'paradas'}`];
-    if (o.duration && d.visitLabel && d.stops.length) parts.push(`${d.visitLabel} de visitas`);
+    const parts = [`${d.stopCount} ${d.stopCount === 1 ? 'parada' : 'paradas'}`];
+    if (o.duration && d.visitLabel && d.stopCount) parts.push(`${d.visitLabel} de visitas`);
     if (o.legs && d.driveLabel) parts.push(`${d.driveLabel} de deslocamento`);
     if (o.legs && d.kmLabel) parts.push(d.kmLabel);
     return parts;
@@ -67,7 +128,10 @@ const ExportTemplates = (() => {
           <div class="e-sum">${E(sum)}</div>`,
         cont: `<div class="e-cont"><b>${pad2(d.number)}</b> ${E(dayTitle(d))} <i>continuação</i></div>`,
         map: d.hasStops ? mapBlock(ctx, d, 210, 'e-map') : '',
-        items: d.stops.map((s) => {
+        items: [
+          accommodationRouteItem(ctx, d, 'outbound', 'e'),
+          ...d.stops.map((s) => {
+          if (s.isAccommodation) return accommodationStop(ctx, { ...s, dayColor: d.color }, 'e');
           const t = timeText(ctx, s), meta = [stayText(ctx, s)].filter(Boolean).join(' · '), leg = legText(ctx, s);
           const ph = ctx.photoOf(s);
           return `<article class="e-stop" style="--xp-day:${d.color}">
@@ -76,7 +140,9 @@ const ExportTemplates = (() => {
               <div class="e-info">${t ? `<div class="e-time">${E(t)}</div>` : ''}<h3 class="e-name">${E(s.name)}</h3>
                 ${meta ? `<div class="e-meta">${E(meta)}</div>` : ''}</div>
               ${ctx.opts.photos ? photoBox(ph, 'e-thumb', s) : ''}</div></article>`;
-        }),
+          }),
+          accommodationRouteItem(ctx, d, 'return', 'e'),
+        ].filter(Boolean),
         foot: '',
       };
     },
@@ -87,12 +153,13 @@ const ExportTemplates = (() => {
       return {
         head: `<header><div class="e-dkick">Visão geral</div><h2 class="e-dtitle e-big">${E(t.name)}</h2><div class="e-period">${E(t.period || '')}</div></header>
           <div class="e-stats e-stats-ov">${stats}</div>
+          ${accommodationOverview(ctx, 'e')}
           ${hl.length ? `<div class="e-hl">${hl.map((h) => `<figure>${photoBox(h.ph, 'e-hlph', h.stop)}<figcaption>${E(h.stop.name)}</figcaption></figure>`).join('')}</div>` : ''}`,
         cont: `<div class="e-cont"><b>Visão geral</b> <i>continuação</i></div>`,
         map: mapBlock(ctx, null, 230, 'e-map'),
         items: ctx.model.days.map((d) => `<div class="e-orow"><span class="e-on">${pad2(d.number)}</span>
           <div class="e-otx"><b>${E(dayTitle(d))}</b><small>${E([d.dateLong, d.stops.slice(0, 3).map((s) => s.name).join(' · ')].filter(Boolean).join('  —  '))}</small></div>
-          <span class="e-oc">${d.stops.length} ${d.stops.length === 1 ? 'parada' : 'paradas'}</span></div>`),
+          <span class="e-oc">${d.stopCount} ${d.stopCount === 1 ? 'parada' : 'paradas'}</span></div>`),
         foot: '',
       };
     },
@@ -117,11 +184,11 @@ const ExportTemplates = (() => {
         <div class="o-ctiles">${tiles.map(([l, v]) => `<div class="o-tile"><span>${E(l)}</span><b>${E(v)}</b></div>`).join('')}</div>
         ${hero ? `<div class="o-chero" style="${bg(hero.src)}"></div>` : ''}
         <div class="o-cdays"><div class="o-cdh">Dias do roteiro</div>${ctx.model.days.slice(0, 8).map((d) =>
-          `<div class="o-cd" style="--xp-day:${d.color}"><i></i><b>${E(d.numberLabel)}</b><span>${E(d.title || d.dateLong || '')}</span><em>${d.stops.length}</em></div>`).join('')}</div></div>`;
+          `<div class="o-cd" style="--xp-day:${d.color}"><i></i><b>${E(d.numberLabel)}</b><span>${E(d.title || d.dateLong || '')}</span><em>${d.stopCount}</em></div>`).join('')}</div></div>`;
     },
     day(ctx, d) {
-      const tiles = [[`${d.stops.length}`, d.stops.length === 1 ? 'parada' : 'paradas']];
-      if (ctx.opts.duration && d.visitLabel) tiles.push([d.visitLabel, 'de visitas']);
+      const tiles = [[`${d.stopCount}`, d.stopCount === 1 ? 'parada' : 'paradas']];
+      if (ctx.opts.duration && d.visitLabel && d.stopCount) tiles.push([d.visitLabel, 'de visitas']);
       if (ctx.opts.legs && d.driveLabel) tiles.push([d.driveLabel, 'deslocamento']);
       if (ctx.opts.legs && d.kmLabel) tiles.push([d.kmLabel, 'distância']);
       return {
@@ -130,7 +197,10 @@ const ExportTemplates = (() => {
           <div class="o-dsum">${tiles.map(([v, l]) => `<div><b>${E(v)}</b><span>${E(l)}</span></div>`).join('')}</div>`,
         cont: `<div class="o-dcont" style="--xp-day:${d.color}"><b>${E(d.numberLabel)}</b> ${E(d.title)} <i>continuação</i></div>`,
         map: d.hasStops ? mapBlock(ctx, d, 220, 'o-map') : '',
-        items: d.stops.map((s) => {
+        items: [
+          accommodationRouteItem(ctx, d, 'outbound', 'o'),
+          ...d.stops.map((s) => {
+          if (s.isAccommodation) return accommodationStop(ctx, { ...s, dayColor: d.color }, 'o');
           const t = timeText(ctx, s), leg = legText(ctx, s), st = stayText(ctx, s);
           const ph = ctx.photoOf(s);
           return `<article class="o-stop" style="--xp-day:${d.color}">
@@ -142,7 +212,9 @@ const ExportTemplates = (() => {
                 <div class="o-chips"><span>${E(s.emoji)}</span>${st ? `<span>⏱ ${E(st)}</span>` : ''}</div>
               </div>
                 ${ctx.opts.photos ? photoBox(ph, 'o-ph', s) : ''}</div></div></article>`;
-        }),
+          }),
+          accommodationRouteItem(ctx, d, 'return', 'o'),
+        ].filter(Boolean),
         foot: '',
       };
     },
@@ -152,12 +224,13 @@ const ExportTemplates = (() => {
       return {
         head: `<header class="o-dhead o-ovhead"><div class="o-dbadge">VISÃO GERAL</div><div class="o-dtx"><h2>${E(t.name)}</h2>${t.period ? `<span>${E(t.period)}</span>` : ''}</div></header>
           <div class="o-dsum">${overviewStats(ctx).map(([v, l]) => `<div><b>${E(v)}</b><span>${E(l)}</span></div>`).join('')}</div>
+          ${accommodationOverview(ctx, 'o')}
           ${hl.length ? `<div class="o-hl">${hl.map((h) => photoBox(h.ph, 'o-hlph', h.stop)).join('')}</div>` : ''}`,
         cont: `<div class="o-dcont"><b>Visão geral</b> <i>continuação</i></div>`,
         map: mapBlock(ctx, null, 240, 'o-map'),
         items: ctx.model.days.map((d) => `<div class="o-orow" style="--xp-day:${d.color}"><i></i>
           <div class="o-otx"><b>${E(d.numberLabel)}${d.title ? ` · ${E(d.title)}` : ''}</b><small>${E([d.dateLong, d.stops.slice(0, 3).map((s) => s.name).join(' · ')].filter(Boolean).join('  —  '))}</small></div>
-          <span>${d.stops.length}</span></div>`),
+          <span>${d.stopCount}</span></div>`),
         foot: '',
       };
     },
@@ -194,7 +267,10 @@ const ExportTemplates = (() => {
           <div class="c-dsum">${sum.map((p) => `<span>${E(p)}</span>`).join('')}</div></header>`,
         cont: `<div class="c-dcont" style="${dayVars(col)}">${E(d.emoji)} <b>${E(d.numberLabel)}</b> ${E(d.title)} <i>continuação</i></div>`,
         map: d.hasStops ? mapBlock(ctx, d, 210, 'c-map') : '',
-        items: d.stops.map((s) => {
+        items: [
+          accommodationRouteItem(ctx, d, 'outbound', 'c'),
+          ...d.stops.map((s) => {
+          if (s.isAccommodation) return accommodationStop(ctx, { ...s, dayColor: col }, 'c');
           const t = timeText(ctx, s), leg = legText(ctx, s), st = stayText(ctx, s);
           const ph = ctx.photoOf(s);
           return `<article class="c-stop" style="${dayVars(col)}">
@@ -204,7 +280,9 @@ const ExportTemplates = (() => {
                 <div class="c-chips">${t ? `<span class="c-time">🕒 ${E(t)}</span>` : ''}${st ? `<span>⏱ ${E(st)}</span>` : ''}</div>
               </div>
               ${ctx.opts.photos ? photoBox(ph, 'c-ph', s) : ''}</div></article>`;
-        }),
+          }),
+          accommodationRouteItem(ctx, d, 'return', 'c'),
+        ].filter(Boolean),
         foot: '',
       };
     },
@@ -215,12 +293,13 @@ const ExportTemplates = (() => {
       return {
         head: `<header class="c-ovhead"><div class="c-dtag">VISÃO GERAL</div><h2>${E(t.name)}</h2>${t.period ? `<small>🗓️ ${E(t.period)}</small>` : ''}</header>
           <div class="c-bubs">${bubbles}</div>
+          ${accommodationOverview(ctx, 'c')}
           ${hl.length ? `<div class="c-hl">${hl.map((h, i) => `<div class="c-hlw" style="${dayVars(vivid(ctx, i))}">${photoBox(h.ph, 'c-hlph', h.stop)}</div>`).join('')}</div>` : ''}`,
         cont: `<div class="c-dcont">🌍 <b>Visão geral</b> <i>continuação</i></div>`,
         map: mapBlock(ctx, null, 230, 'c-map'),
         items: ctx.model.days.map((d) => `<div class="c-orow" style="${dayVars(vivid(ctx, d.index))}"><div class="c-oem">${E(d.emoji)}</div>
           <div class="c-otx"><b>${E(d.numberLabel)}${d.title ? ` · ${E(d.title)}` : ''}</b><small>${E([d.dateShort, d.stops.slice(0, 3).map((s) => s.name).join(' · ')].filter(Boolean).join(' — '))}</small></div>
-          <span>${d.stops.length}</span></div>`),
+          <span>${d.stopCount}</span></div>`),
         foot: '',
       };
     },
@@ -254,7 +333,10 @@ const ExportTemplates = (() => {
           <h2>${E(dayTitle(d))}</h2>${d.dateLong ? `<div class="d-ddate">${E(d.dateLong)}</div>` : ''}<div class="d-dsum">${E(sum)}</div></header>`,
         cont: `<div class="d-dcont"><b>${E(d.numberLabel)}</b> ${E(d.title)} <i>(continuação)</i></div>`,
         map: d.hasStops && ctx.opts.maps ? mapBlock(ctx, d, 176, 'd-map', 'nosso caminho') : '',
-        items: d.stops.map((s, i) => {
+        items: [
+          accommodationRouteItem(ctx, d, 'outbound', 'd'),
+          ...d.stops.map((s, i) => {
+          if (s.isAccommodation) return accommodationStop(ctx, { ...s, dayColor: d.color }, 'd');
           const t = timeText(ctx, s), leg = legText(ctx, s), st = stayText(ctx, s);
           const ph = ctx.photoOf(s);
           const note = (ctx.opts.photos
@@ -266,7 +348,9 @@ const ExportTemplates = (() => {
               <div class="d-tx"><div class="d-n">${s.n}</div><h3>${E(s.name)}</h3>
                 ${t || st ? `<div class="d-meta">${E([t, st].filter(Boolean).join(' · '))}</div>` : ''}
               </div></div></article>`;
-        }),
+          }),
+          accommodationRouteItem(ctx, d, 'return', 'd'),
+        ].filter(Boolean),
         foot: '',
       };
     },
@@ -276,6 +360,7 @@ const ExportTemplates = (() => {
       return {
         head: `<header class="d-dhead"><div class="d-dtape">visão geral</div><h2>${E(t.name)}</h2>${t.period ? `<div class="d-ddate">${E(t.period)}</div>` : ''}
           <div class="d-stamps">${overviewStats(ctx).map(([v, l]) => `<span><b>${E(v)}</b> ${E(l)}</span>`).join('')}</div></header>
+          ${accommodationOverview(ctx, 'd')}
           ${hl.length ? `<div class="d-hl">${hl.map((h, i) => `<div class="d-pol" style="transform:rotate(${tilt(i)}deg)"><i class="d-tape"></i>${photoBox(h.ph, 'd-pimg d-small', h.stop)}<div class="d-pcap">${E(T.truncate(h.stop.name, 20))}</div></div>`).join('')}</div>` : ''}`,
         cont: `<div class="d-dcont"><b>Visão geral</b> <i>(continuação)</i></div>`,
         map: mapBlock(ctx, null, 160, 'd-map', 'por onde passamos'),

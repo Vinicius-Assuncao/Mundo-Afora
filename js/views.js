@@ -95,12 +95,12 @@ function refreshCurrentTripRoute(trip) {
 
 function renderHome() {
   const trips = sortedTrips();
-  const stops = db.trips.reduce((s, t) => s + t.days.reduce((x, d) => x + d.stops.length, 0), 0);
+  const stops = db.trips.reduce((s, t) => s + t.days.reduce((x, d) => x + stopCount(d.stops), 0), 0);
   $('#heroStats').textContent = db.trips.length
     ? `${db.trips.length} ${db.trips.length === 1 ? 'viagem' : 'viagens'} · ${stops} ${stops === 1 ? 'parada' : 'paradas'} planejadas`
     : '';
   $('#tripCards').innerHTML = trips.map((t) => {
-    const n = t.days.reduce((s, d) => s + d.stops.length, 0);
+    const n = t.days.reduce((s, d) => s + stopCount(d.stops), 0);
     const c1 = tripColor(t);
     const c2 = shadeColor(c1);
     return `
@@ -142,6 +142,8 @@ function renderTrip() {
   renderMapDayIndicator(t);
   $('#searchForm').classList.toggle('hidden', overview);
   $('.search-section').classList.toggle('hidden', overview);
+  $('#accommodationStopAddBtn').classList.toggle('hidden', overview || !t.accommodation
+    || (typeof Offline !== 'undefined' && Offline.isViewOnly()));
   $('#results').classList.toggle('hidden', overview);
   $('.ideas').classList.toggle('hidden', overview);
   $('#stops').classList.toggle('hidden', overview);
@@ -171,7 +173,7 @@ function renderDaysNav(t) {
       <b>Visão geral</b><small>Toda a viagem</small>
     </button>` + t.days.map((d, i) => `
     <button class="tab ${!overview && i === dayIdx ? 'on' : ''}" data-i="${i}" style="--c:${d.color}" aria-pressed="${!overview && i === dayIdx}">
-      <b>${esc(d.name)}</b><small>${d.date ? fmtDate(d.date) : 'sem data'} · ${d.stops.length} ${d.stops.length === 1 ? 'parada' : 'paradas'}</small>
+      <b>${esc(d.name)}</b><small>${d.date ? fmtDate(d.date) : 'sem data'} · ${stopCount(d.stops)} ${stopCount(d.stops) === 1 ? 'parada' : 'paradas'}</small>
     </button>`).join('') + `<button type="button" class="tab add" data-act="addDay"><b><span class="material-symbols-outlined" aria-hidden="true">add</span> Novo dia</b><small>Adicionar ao roteiro</small></button>`;
 }
 
@@ -246,14 +248,16 @@ function renderOverview(t) {
           </header>
           <div class="overview-day-body">
             <div class="summary">
-              <span class="chip">${d.stops.length} ${d.stops.length === 1 ? 'parada' : 'paradas'}</span>
+              <span class="chip">${stopCount(d.stops)} ${stopCount(d.stops) === 1 ? 'parada' : 'paradas'}</span>
               <span class="chip">${routeDistanceLabel(dt)}</span>
             </div>
             ${d.stops.length
               ? `<ol>${d.stops.map((s, j) => `
                   <li>
-            ${s.icon ? `<span class="thumb">${esc(s.icon)}</span>` : (s.photo ? `<img class="thumb" src="${esc(s.photo)}" alt="" loading="lazy">` : `<span class="thumb">📍</span>`)}
-                    <span class="name">${j + 1}. ${esc(s.name)}</span>
+            ${isAccommodationStop(s)
+              ? `<span class="thumb accommodation-overview-thumb"><span class="material-symbols-outlined" aria-hidden="true">hotel</span></span>`
+              : s.icon ? `<span class="thumb">${esc(s.icon)}</span>` : (s.photo ? `<img class="thumb" src="${esc(s.photo)}" alt="" loading="lazy">` : `<span class="thumb">📍</span>`)}
+                    <span class="name">${isAccommodationStop(s) ? '' : `${stopCount(d.stops.slice(0, j + 1))}. `}${esc(s.name)}</span>
                     ${s.time ? `<span class="t">${esc(stopTimeRange(s))}</span>` : ''}
                   </li>`).join('')}</ol>`
               : '<p class="empty-line">Nenhuma parada neste dia.</p>'}
@@ -300,16 +304,18 @@ function accommodationLegDistance(day, direction) {
 function renderSummary(t) {
   const d = t.days[dayIdx];
   const tot = totals([d]);
-  const accommodationModes = t.accommodation && d.stops.length ? getAccommodationModes(d, t) : null;
+  const accommodationModes = t.accommodation && stopCount(d.stops) ? getAccommodationModes(d, t) : null;
   $('#summary').innerHTML = `
-    <span class="chip">${d.stops.length} ${d.stops.length === 1 ? 'parada' : 'paradas'}</span>
+    <span class="chip">${tot.stops} ${tot.stops === 1 ? 'parada' : 'paradas'}</span>
     <span class="chip">No local: ${fmt(tot.visit)}</span>
     <span class="chip">Deslocamento: ${routeTimeLabel(tot)}</span>
     <span class="chip">${routeDistanceLabel(tot)}</span>
     ${accommodationModes ? `
       <section class="day-accommodation-routes" aria-label="Trajetos entre a hospedagem e as paradas deste dia" style="--day-route-color:${d.color}">
         <div class="day-accommodation-heading"><span class="material-symbols-outlined" aria-hidden="true">hotel</span><b>Trajetos da hospedagem</b>
-          <button type="button" class="btn sm ghost" data-act="toggleAccommodationRoute" aria-pressed="${d.accommodationRouteEnabled !== false}">${d.accommodationRouteEnabled === false ? 'Ativar rota' : 'Desativar rota'}</button>
+          <button type="button" class="btn sm ghost ${d.accommodationRouteEnabled === false ? '' : 'danger'} accommodation-route-toggle" data-act="toggleAccommodationRoute" aria-pressed="${d.accommodationRouteEnabled !== false}">
+            <span class="material-symbols-outlined" aria-hidden="true">alt_route</span>${d.accommodationRouteEnabled === false ? 'Ativar rota' : 'Desativar rota'}
+          </button>
         </div>
         ${d.accommodationRouteEnabled === false ? '' : `
           <label><span>Ida · hospedagem → primeira parada</span>
@@ -333,7 +339,41 @@ function renderStops(t) {
   const warn = warnings(d);
   const others = (i) => t.days.map((x, j) => j !== i ? `<option value="${j}">${esc(x.name)}</option>` : '').join('');
   $('#stops').innerHTML = d.stops.map((s, i) => `
-    <li class="stop" data-id="${s.id}" style="--c:${d.color}">
+    <li class="stop ${isAccommodationStop(s) ? 'accommodation-stop' : ''}" data-id="${s.id}" style="--c:${d.color}">
+      ${isAccommodationStop(s) ? `
+        <div class="accommodation-stop-body">
+          <span class="material-symbols-outlined" aria-hidden="true">hotel</span>
+          <b>${esc(s.name)}</b>
+          <button type="button" class="stop-drag-handle" aria-label="Arrastar hospedagem para reordenar" title="Arrastar para reordenar">
+            <span class="material-symbols-outlined" aria-hidden="true">drag_indicator</span>
+          </button>
+          <button type="button" class="btn sm icon ghost danger" data-act="del" data-id="${s.id}" aria-label="Remover hospedagem do dia"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+        </div>
+        <div class="stop-body accommodation-stop-content">
+          <div class="stop-chips">
+            ${s.time ? `<span class="chip time">🕒 ${esc(stopTimeRange(s))}</span>` : ''}
+            ${typeof Offline !== 'undefined' && Offline.isViewOnly() ? `<span class="chip">⏱ ${s.stay ?? 0} min</span>` : ''}
+            ${i > 0 ? `<span class="chip leg">${s.legMin != null ? `${MODES[s.transport || 'walk'].label}: ${Math.round(s.legMin)} min · ${s.legKm.toFixed(1)} km` : 'Trajeto não calculado'}</span>` : ''}
+          </div>
+          <div class="fields">
+            <div class="arrival-field">
+              <div class="arrival-label"><label for="arrival-${s.id}">Chegada às</label>${i > 0 ? `<button type="button" class="arrival-auto" data-act="autoArrival" data-id="${s.id}" title="Calcular após a parada anterior" aria-label="Calcular horário de chegada automaticamente">Auto</button>` : ''}</div>
+              <input id="arrival-${s.id}" type="time" data-f="time" data-id="${s.id}" value="${s.time || ''}" aria-label="Horário de chegada">
+            </div>
+            <label>Tempo no local (min)<input type="number" min="0" step="5" data-f="stay" data-id="${s.id}" value="${s.stay ?? 0}" aria-label="Tempo de permanência em minutos"></label>
+            ${i > 0 ? `<label>Como chegar
+              <select data-f="transport" data-id="${s.id}" aria-label="Meio de transporte">
+                ${Object.entries(MODES).map(([k, m]) => `<option value="${k}" ${k === (s.transport || 'walk') ? 'selected' : ''}>${m.label}</option>`).join('')}
+              </select></label>` : ''}
+          </div>
+          ${warn.has(i) && !s.warningDismissed ? `<div class="warn" role="alert">
+            <button type="button" class="warning-dismiss" data-act="dismissWarning" data-id="${s.id}" aria-label="Não mostrar este aviso novamente" title="Não mostrar este aviso novamente">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+            ⚠️ O horário não comporta o deslocamento. Você pode salvar mesmo assim.
+          </div>` : ''}
+        </div>
+      ` : `
       ${s.photo
         ? `<div class="stop-photo-wrap">
             <img class="stop-photo" src="${esc(s.photo)}" alt="${esc(s.name)}" loading="lazy">
@@ -362,7 +402,7 @@ function renderStops(t) {
       ${iconEdit === s.id ? `<div class="icon-picker"><div class="icon-grid">${ICON_EMOJIS.map((e) => `<button type="button" data-act="pickIcon" data-id="${s.id}" data-v="${esc(e)}" class="${(s.icon || '📍') === e ? 'on' : ''}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div><div class="custom-emoji-row stop-custom-emoji"><input type="text" data-custom-stop-emoji="${s.id}" placeholder="Ou cole um emoji…" aria-label="Emoji personalizado para ${esc(s.name)}"><button type="button" class="btn sm" data-act="pickCustomIcon" data-id="${s.id}">Usar emoji</button></div></div>` : ''}
       <div class="stop-body">
         <div class="sh">
-          <span class="num">${i + 1}</span>
+          <span class="num">${stopCount(d.stops.slice(0, i + 1))}</span>
           ${stopRenameId === s.id
             ? `<div class="stop-name-edit">
                 <input class="stop-name-input" data-stop-name data-id="${s.id}" maxlength="80" value="${esc(s.name)}" aria-label="Nome da parada">
@@ -382,7 +422,10 @@ function renderStops(t) {
           ${i > 0 ? `<span class="chip leg">${s.legMin != null ? `${MODES[s.transport || 'walk'].label}: ${Math.round(s.legMin)} min · ${s.legKm.toFixed(1)} km` : 'Trajeto não calculado'}</span>` : ''}
         </div>
         <div class="fields">
-          <label>Chegada às<input type="time" data-f="time" data-id="${s.id}" value="${s.time || ''}" aria-label="Horário de chegada"></label>
+          <div class="arrival-field">
+            <div class="arrival-label"><label for="arrival-${s.id}">Chegada às</label>${i > 0 ? `<button type="button" class="arrival-auto" data-act="autoArrival" data-id="${s.id}" title="Calcular após a parada anterior" aria-label="Calcular horário de chegada automaticamente">Auto</button>` : ''}</div>
+            <input id="arrival-${s.id}" type="time" data-f="time" data-id="${s.id}" value="${s.time || ''}" aria-label="Horário de chegada">
+          </div>
           <label>Tempo no local (min)<input type="number" min="0" step="5" data-f="stay" data-id="${s.id}" value="${s.stay ?? 60}" aria-label="Tempo de permanência em minutos"></label>
           ${i > 0 ? `<label>Como chegar
             <select data-f="transport" data-id="${s.id}" aria-label="Meio de transporte">
@@ -404,6 +447,7 @@ function renderStops(t) {
           <button type="button" class="btn sm" data-act="idea" data-id="${s.id}">Mover para ideias</button>
         </div>
       </div>
+      `}
     </li>`).join('') || `
     <div class="empty" style="padding:28px 16px">
       <div class="big-emoji">📍</div>

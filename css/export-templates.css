@@ -32,6 +32,40 @@
 .xp-credstrip { font-size: 10.5px; line-height: 1.45; color: var(--xp-muted); border-top: 1px solid var(--xp-line); padding-top: 7px; }
 .xp-credabs { position: absolute; left: var(--xp-px); right: var(--xp-px); bottom: 10px; }
 .xp-credstrip b { font-weight: 600; color: var(--xp-ink); }
+.xp-accommodation-overview, .xp-stay-route, .xp-accommodation-stop {
+  display: flex; align-items: center; gap: 11px; min-width: 0;
+  border: 1px solid var(--xp-line); border-left: 3px solid var(--xp-accent);
+  border-radius: 11px; background: var(--xp-card); padding: 9px 12px;
+}
+.xp-accommodation-icon, .xp-stay-icon {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 8px; background: var(--xp-soft);
+  color: var(--xp-accent-text); font-size: 18px; font-weight: 700;
+}
+.xp-accommodation-overview > div, .xp-stay-route > div { flex: 1; min-width: 0; }
+.xp-accommodation-overview b, .xp-stay-route b { display: block; color: var(--xp-muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+.xp-accommodation-overview strong, .xp-stay-route strong { display: block; margin-top: 1px; color: var(--xp-heading); font-size: 12px; }
+.xp-accommodation-overview small, .xp-stay-route small { display: block; margin-top: 2px; color: var(--xp-muted); font-size: 10px; line-height: 1.35; }
+.xp-accommodation-stop { justify-content: flex-start; color: var(--xp-ink); font-size: 12px; font-weight: 600; }
+.e-accommodation-overview { border: 0; border-left: 2px solid var(--xp-accent); border-radius: 0; background: transparent; padding: 5px 12px; }
+.e-accommodation-overview .xp-accommodation-icon { border-radius: 50%; }
+.e-accommodation-entry .e-row { border-color: var(--xp-line); }
+.e-accommodation-entry .e-n { color: var(--xp-accent); font-style: normal; font-size: 26px; }
+.e-stay-tag { display: block; color: var(--xp-muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+.o-accommodation-overview { border-left: 5px solid var(--xp-main); border-radius: 14px; box-shadow: 0 3px 10px rgba(20,40,60,.06); }
+.o-accommodation-overview .xp-accommodation-icon { border-radius: 50%; }
+.o-stay-tag { display: block; margin-bottom: 3px; color: var(--xp-muted); font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.o-stay-direction { font-size: 11px !important; color: var(--xp-muted) !important; }
+.o-stay-marker { background: var(--xp-soft) !important; color: var(--xp-accent-text) !important; font-size: 19px !important; }
+.c-accommodation-overview { border: 2px solid var(--xp-accent); border-radius: 20px; }
+.c-accommodation-overview .xp-accommodation-icon { background: var(--xp-accent); color: var(--xp-onaccent); border-radius: 50%; }
+.c-stay-tag { display: block; margin-bottom: 3px; color: var(--xp-muted); font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.d-accommodation-overview { border-style: dashed; border-radius: 4px; background: var(--xp-soft); }
+.d-accommodation-overview .xp-accommodation-icon { border-radius: 3px; transform: rotate(-4deg); }
+.d-stay-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 42px; height: 42px; background: var(--xp-card); border: 1px solid var(--xp-line); color: var(--xp-accent-text); font-size: 24px; transform: rotate(-3deg); }
+.d-stay-tag { color: var(--xp-muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+.d-accommodation-entry .d-row { align-items: center; }
+.d-accommodation-return .d-leg::before { content: '↑ '; }
 
 /* ============================ ELEGANTE ============================ */
 .xp-t-elegante { --xp-serif: 'Playfair Display', Georgia, 'Times New Roman', serif; }
@@ -261,6 +295,11 @@
 .d-orow b { font-family: 'Caveat', cursive; font-size: 29px; font-weight: 700; color: var(--xp-heading); }
 .d-orow b em { font-style: normal; background-image: linear-gradient(transparent 55%, rgba(255,214,102,.75) 55%); padding: 0 4px; }
 .d-orow small { flex: 1; text-align: right; font-size: 14px; color: var(--xp-muted); }
+
+.o-accommodation-entry .o-stay-card { border-left: 4px solid var(--xp-accent); }
+.c-accommodation-entry .c-stay-card { border-style: dashed; box-shadow: 0 4px 0 var(--xp-soft-accent); }
+.c-accommodation-entry .c-stay-emo { background: var(--xp-soft-accent); color: var(--xp-accent-text); font-size: 25px; }
+.xp-d1 .c-accommodation-entry .c-stay-emo { width: 50px; height: 50px; font-size: 23px; }
 .d-dcont { font-family: 'Caveat', cursive; font-size: 27px; color: var(--xp-heading); border-bottom: 2px dotted rgba(91,70,54,.35); }
 .xp-d1 .d-pol { width: 172px; padding: 7px 7px 34px; }
 .xp-d1 .d-pimg { height: 118px; }

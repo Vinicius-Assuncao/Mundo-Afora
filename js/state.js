@@ -109,7 +109,12 @@ function askConfirm({ title = 'Confirmar ação', message = '', confirmText = 'C
   });
 }
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
-const fmt = (min) => `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}`;
+const fmt = (min) => {
+  const rounded = Math.round(Number(min) || 0);
+  return `${Math.floor(rounded / 60)}h${String(rounded % 60).padStart(2, '0')}`;
+};
+const isAccommodationStop = (stop) => stop?.isAccommodation === true;
+const stopCount = (stops) => (stops || []).filter((stop) => !isAccommodationStop(stop)).length;
 const hasKey = () => CONFIG.ORS_KEY && !CONFIG.ORS_KEY.startsWith('COLE_');
 const flagUrl = (code, w = 80) => `https://flagcdn.com/w${w}/${code}.png`;
 

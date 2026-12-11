@@ -106,13 +106,15 @@ const ExportAssets = (() => {
     return p;
   }
 
-  // groups: [{ color, stops: [{lat, lon, n}], legs: [[lat,lon]...] por trecho (índice = parada de chegada) }]
-  async function drawMap({ groups, width, height, scale = 2, padding = 46 }) {
+  // groups: [{ color, stops: [{lat, lon, n}], legs: [[lat,lon]...] por trecho }]
+  async function drawMap({ groups, width, height, scale = 2, padding = 46, accommodation, accommodationRoutes = [] }) {
     const pts = [];
     groups.forEach((g) => {
       g.stops.forEach((s) => pts.push([s.lat, s.lon]));
       (g.legs || []).forEach((leg) => (leg || []).forEach((p) => pts.push(p)));
     });
+    if (accommodation) pts.push([accommodation.lat, accommodation.lon]);
+    accommodationRoutes.forEach((route) => (route.geo || []).forEach((point) => pts.push(point)));
     const valid = pts.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
     if (!valid.length) return '';
     const pad = padding;
@@ -181,6 +183,12 @@ const ExportAssets = (() => {
         line(geo, g.color, 4.5, dashed ? [7, 7] : null);
       });
     });
+    accommodationRoutes.forEach((route) => {
+      if (route.geo?.length > 1) {
+        line(route.geo, 'rgba(255,255,255,.95)', 8);
+        line(route.geo, route.color, 4, [6, 7]);
+      }
+    });
     const r = groups.reduce((n, g) => n + g.stops.length, 0) > 25 ? 8 : 11;
     groups.forEach((g) => g.stops.forEach((s) => {
       const [x, y] = px(s.lat, s.lon);
@@ -193,6 +201,33 @@ const ExportAssets = (() => {
         ctx.fillText(String(s.n), x, y + 0.5);
       }
     }));
+    if (accommodation) {
+      const [x, y] = px(accommodation.lat, accommodation.lon);
+      ctx.fillStyle = '#315d72';
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y - 1);
+      ctx.lineTo(x, y - 6);
+      ctx.lineTo(x + 6, y - 1);
+      ctx.moveTo(x - 4, y - 1);
+      ctx.lineTo(x - 4, y + 6);
+      ctx.lineTo(x + 4, y + 6);
+      ctx.lineTo(x + 4, y - 1);
+      ctx.moveTo(x - 1, y + 6);
+      ctx.lineTo(x - 1, y + 2);
+      ctx.lineTo(x + 1, y + 2);
+      ctx.lineTo(x + 1, y + 6);
+      ctx.stroke();
+    }
     // atribuição exigida pela licença do OpenStreetMap
     const label = '© OpenStreetMap';
     ctx.font = '600 10px Inter, Arial, sans-serif';

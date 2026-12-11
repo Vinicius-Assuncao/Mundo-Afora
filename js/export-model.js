@@ -91,7 +91,8 @@ const ExportModel = (() => {
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'viagem';
 
   // ---------- modelo ----------
-  function buildStop(s, i) {
+  function buildStop(s, i, number) {
+    const accommodation = isAccommodationStop(s);
     const stay = Math.max(0, Math.round(Number(s.stay) || 0));
     const time = validTime(s.time);
     const mode = MODE_INFO[s.transport] ? s.transport : 'walk';
@@ -99,35 +100,61 @@ const ExportModel = (() => {
     const legMin = s.legMin != null && Number.isFinite(+s.legMin) ? +s.legMin : null;
     const legKm = s.legKm != null && Number.isFinite(+s.legKm) ? +s.legKm : null;
     return {
-      id: s.id, n: i + 1, name: s.name || 'Parada', lat: s.lat, lon: s.lon,
-      emoji: categoryEmoji(s), customIcon: !!s.icon,
-      photo: s.photo || '', attribution: s.photoAttribution || null, photoCredit: s.photoCredit || '',
+      id: s.id, n: number, isAccommodation: accommodation, name: s.name || 'Parada', lat: s.lat, lon: s.lon,
+      emoji: accommodation ? '' : categoryEmoji(s), customIcon: !accommodation && !!s.icon,
+      photo: accommodation ? '' : (s.photo || ''), attribution: accommodation ? null : (s.photoAttribution || null),
+      photoCredit: accommodation ? '' : (s.photoCredit || ''),
       time, endTime: time && stay ? addMinutes(time, stay) : '',
       stay, stayLabel: minutes(stay),
       leg: hasLeg ? {
         mode, label: MODE_INFO[mode].label, emoji: MODE_INFO[mode].emoji,
-        minLabel: legMin != null ? minutes(legMin) : '', kmLabel: legKm != null ? km(legKm) : '',
+        minLabel: legMin != null ? minutes(Math.round(legMin)) : '', kmLabel: legKm != null ? km(legKm) : '',
       } : null,
     };
   }
-  function buildDay(d, i) {
-    const stops = (d.stops || []).map(buildStop);
-    const tot = typeof totals === 'function' ? totals([d]) : { stops: stops.length, visit: 0, drive: 0, km: 0, pending: 0 };
+  function buildAccommodationLeg(day, trip, direction, options) {
+    const edgeStop = direction === 'outbound' ? day.stops?.[0] : day.stops?.[day.stops.length - 1];
+    if (options.accommodation === false || !trip.accommodation || isAccommodationStop(edgeStop) || day.accommodationRouteEnabled === false
+        || !(day.stops || []).some((stop) => !isAccommodationStop(stop))) return null;
+    const route = day.accommodationRoute;
+    const signature = typeof accommodationRouteSignature === 'function'
+      ? accommodationRouteSignature(trip, day) : '';
+    const currentRoute = route?.signature === signature ? route : null;
+    const savedMode = direction === 'outbound' ? currentRoute?.outboundMode : currentRoute?.returnMode;
+    const modes = typeof getAccommodationModes === 'function' ? getAccommodationModes(day, trip) : {};
+    const mode = MODE_INFO[savedMode] ? savedMode
+      : (MODE_INFO[modes[direction === 'outbound' ? 'outbound' : 'returning']] ? modes[direction === 'outbound' ? 'outbound' : 'returning'] : 'walk');
+    const rawMinutes = direction === 'outbound' ? currentRoute?.outboundMin : currentRoute?.returnMin;
+    const rawKm = direction === 'outbound' ? currentRoute?.outboundKm : currentRoute?.returnKm;
+    return {
+      label: direction === 'outbound' ? 'Ida' : 'Volta',
+      mode, modeLabel: MODE_INFO[mode].label, emoji: MODE_INFO[mode].emoji,
+      minLabel: rawMinutes != null ? (Math.round(rawMinutes) > 0 ? minutes(Math.round(rawMinutes)) : '0 min') : 'A calcular',
+      kmLabel: rawKm != null ? km(rawKm) : 'Distância a calcular',
+    };
+  }
+  function buildDay(d, i, trip, options) {
+    let number = 0;
+    const stops = (d.stops || []).map((stop, index) => buildStop(stop, index, isAccommodationStop(stop) ? null : ++number));
+    const tot = typeof totals === 'function' ? totals([d]) : { stops: stopCount(d.stops), visit: 0, drive: 0, km: 0, pending: 0 };
     const generic = /^dia\s*\d+$/i.test(String(d.name || '').trim());
     return {
       id: d.id, index: i, number: i + 1, numberLabel: `Dia ${i + 1}`,
       name: d.name || `Dia ${i + 1}`, title: generic ? '' : (d.name || ''),
       date: d.date || '', dateLong: dateLong(d.date), dateShort: dateShort(d.date),
       color: d.color || '#2f5d8a', stops,
+      stopCount: stopCount(d.stops),
+      accommodationOutbound: buildAccommodationLeg(d, trip, 'outbound', options),
+      accommodationReturn: buildAccommodationLeg(d, trip, 'returning', options),
       visitLabel: minutes(tot.visit),
       driveLabel: !tot.pending && tot.drive > 0 ? minutes(tot.drive) : '',
       kmLabel: !tot.pending && tot.km > 0 ? km(tot.km) : '',
-      emoji: stops[0]?.emoji || '📍',
-      hasStops: stops.length > 0,
+      emoji: stops.find((stop) => !stop.isAccommodation)?.emoji || '📍',
+      hasStops: stops.some((stop) => !stop.isAccommodation),
     };
   }
-  function build(trip) {
-    const days = (trip.days || []).map(buildDay);
+  function build(trip, options = {}) {
+    const days = (trip.days || []).map((day, index) => buildDay(day, index, trip, options));
     const tot = typeof totals === 'function' ? totals(trip.days || []) : { stops: 0, visit: 0, drive: 0, km: 0, pending: 0 };
     const withPhoto = days.flatMap((d) => d.stops.filter((s) => s.photo).map((s) => ({ stop: s, day: d })));
     const uploadedHero = trip.coverStopId === 'uploaded' && trip.coverPhoto
@@ -141,7 +168,14 @@ const ExportModel = (() => {
       if (first && highlights.length < 4) { highlights.push({ stop: first, day: d }); seen.add(first.photo); }
     });
     return {
-      trip: { id: trip.id, name: trip.name || 'Minha viagem', emoji: trip.emoji || '🌍', start: trip.start || '', end: trip.end || '', period: periodLabel(trip.start, trip.end) },
+      trip: {
+        id: trip.id, name: trip.name || 'Minha viagem', emoji: trip.emoji || '🌍',
+        start: trip.start || '', end: trip.end || '', period: periodLabel(trip.start, trip.end),
+        accommodation: options.accommodation === false ? null : trip.accommodation ? {
+          name: trip.accommodation.name || 'Hospedagem', address: trip.accommodation.address || '',
+          lat: trip.accommodation.lat, lon: trip.accommodation.lon,
+        } : null,
+      },
       days,
       totals: {
         days: days.length, stops: tot.stops,

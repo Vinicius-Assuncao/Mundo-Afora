@@ -11,7 +11,7 @@ async function ors(mode, a, b) {
   const f = (await r.json()).features[0];
   return {
     geo: f.geometry.coordinates.map((c) => [c[1], c[0]]),
-    min: f.properties.summary.duration / 60,
+    min: Math.round(f.properties.summary.duration / 60),
     km: f.properties.summary.distance / 1000,
   };
 }
@@ -492,7 +492,7 @@ async function enrich(stop) {
 function ensureWiki(trip) {
   if (!navigator.onLine) return; // fotos e descrições novas dependem de internet; retoma ao reconectar
   const pending = trip.days.flatMap((day) => day.stops)
-    .filter((stop) => !stop.wikiDone && !wikiBusy.has(stop.id));
+    .filter((stop) => !isAccommodationStop(stop) && !stop.wikiDone && !wikiBusy.has(stop.id));
   if (!pending.length) return;
   // Processa em lotes pequenos para não saturar a rede nem bloquear a interface.
   Promise.all(pending.slice(0, 3).map(enrich)).then(() => {

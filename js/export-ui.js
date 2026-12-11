@@ -18,6 +18,7 @@ const ExportUI = (() => {
     ['times', 'Horários', 'schedule'],
     ['duration', 'Duração das visitas', 'timer'],
     ['legs', 'Deslocamentos e transporte', 'directions_walk'],
+    ['accommodation', 'Hospedagem na visão geral e ida/volta', 'hotel'],
   ];
   const THUMBS = {
     elegante: '<svg viewBox="0 0 64 84"><rect width="64" height="84" rx="5" fill="#fbf9f5"/><rect x="8" y="10" width="12" height="2.5" fill="#b08a4f"/><rect x="8" y="17" width="38" height="5" fill="#24323f"/><rect x="8" y="27" width="48" height=".8" fill="#d6d0c2"/><rect x="8" y="34" width="24" height="3.5" fill="#24323f"/><rect x="8" y="40" width="30" height="2" fill="#b9b3a5"/><rect x="40" y="32" width="16" height="12" fill="#d6d0c2"/><rect x="8" y="50" width="48" height=".8" fill="#d6d0c2"/><rect x="8" y="57" width="26" height="3.5" fill="#24323f"/><rect x="40" y="55" width="16" height="12" fill="#d6d0c2"/></svg>',
@@ -33,7 +34,7 @@ const ExportUI = (() => {
   const defaults = () => ({
     format: 'images', imageSize: 'stories', delivery: 'zip', paper: 'a4', fontSize: '10', pdfColor: '#2f5d8a',
     scope: 'trip', oneDay: '', days: [], template: 'elegante', colorsBy: {}, previewKey: '',
-    opts: { cover: true, overview: true, maps: true, photos: true, times: true, duration: true, legs: true },
+    opts: { cover: true, overview: true, maps: true, photos: true, times: true, duration: true, legs: true, accommodation: true },
   });
 
   function loadPrefs() {
@@ -518,7 +519,7 @@ const ExportUI = (() => {
     const summary = $e('#exSummary'), go = $e('#exGo');
     const deliveryGroup = $e('#exDeliveryGroup');
     if (state.format === 'json') {
-      const stops = trip.days.reduce((count, day) => count + day.stops.length, 0);
+      const stops = trip.days.reduce((count, day) => count + stopCount(day.stops), 0);
       summary.textContent = `Backup JSON · ${trip.days.length} ${trip.days.length === 1 ? 'dia' : 'dias'} · ${stops} ${stops === 1 ? 'parada' : 'paradas'}`;
       go.disabled = false; deliveryGroup.classList.add('hidden'); return;
     }
@@ -555,7 +556,7 @@ const ExportUI = (() => {
       if (state.format === 'images') {
         lastTextPlan = null;
         await ensurePreviewFrame();
-        const sectionKeys = ExportEngine.sectionsFor(view(), ExportModel.build(trip)).map((section) => section.key);
+        const sectionKeys = ExportEngine.sectionsFor(view(), ExportModel.build(trip, state.opts)).map((section) => section.key);
         const plan = await ExportEngine.plan(view(), trip, { activeKeys: new Set(sectionKeys) });
         if (token !== renderToken) return;
         lastPlan = plan;

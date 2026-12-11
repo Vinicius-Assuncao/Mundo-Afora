@@ -7,7 +7,9 @@ async function legFor(d, i) {
 async function routeDay(d) {
   for (let i = 1; i < d.stops.length; i++) await legFor(d, i);
   const trip = cur();
-  if (trip?.accommodation && d.stops.length && d.accommodationRouteEnabled !== false) await calculateAccommodationRoute(trip, d);
+  if (trip?.accommodation && d.stops.some((stop) => !isAccommodationStop(stop)) && d.accommodationRouteEnabled !== false) {
+    await calculateAccommodationRoute(trip, d);
+  }
 }
 function clearLeg(s) { Object.assign(s, { legMin: null, legKm: null, legGeo: null }); }
 
@@ -23,8 +25,9 @@ function getAccommodationModes(day, trip = cur()) {
 }
 function accommodationRouteSignature(trip, day) {
   const stay = trip?.accommodation;
-  if (!stay || !day?.stops?.length || day.accommodationRouteEnabled === false) return '';
-  const first = day.stops[0], last = day.stops[day.stops.length - 1];
+  const attractions = (day?.stops || []).filter((stop) => !isAccommodationStop(stop));
+  if (!stay || !attractions.length || day.accommodationRouteEnabled === false) return '';
+  const first = attractions[0], last = attractions[attractions.length - 1];
   const modes = getAccommodationModes(day, trip);
   return JSON.stringify([
     Number(stay.lat), Number(stay.lon), modes.outbound, modes.returning,
@@ -34,10 +37,11 @@ function accommodationRouteSignature(trip, day) {
 }
 async function calculateAccommodationRoute(trip, day) {
   const stay = trip?.accommodation;
-  if (!stay || !day?.stops?.length || day.accommodationRouteEnabled === false) return false;
+  const attractions = (day?.stops || []).filter((stop) => !isAccommodationStop(stop));
+  if (!stay || !attractions.length || day.accommodationRouteEnabled === false) return false;
   const signature = accommodationRouteSignature(trip, day);
   const modes = getAccommodationModes(day, trip);
-  const first = day.stops[0], last = day.stops[day.stops.length - 1];
+  const first = attractions[0], last = attractions[attractions.length - 1];
   const [outbound, returning] = await Promise.all([
     ors(modes.outbound, stay, first),
     ors(modes.returning, last, stay),
@@ -58,7 +62,8 @@ async function calculateAccommodationRoute(trip, day) {
   return true;
 }
 function ensureAccommodationRoute(trip, day) {
-  if (!trip?.accommodation || !day?.stops?.length || day.accommodationRouteEnabled === false || !hasKey() || !navigator.onLine) return;
+  if (!trip?.accommodation || !day?.stops?.some((stop) => !isAccommodationStop(stop))
+      || day.accommodationRouteEnabled === false || !hasKey() || !navigator.onLine) return;
   const signature = accommodationRouteSignature(trip, day);
   if (!signature || day.accommodationRoute?.signature === signature || accommodationRouteJobs.has(signature)) return;
   const job = calculateAccommodationRoute(trip, day)
@@ -75,7 +80,7 @@ function ensureAccommodationRoute(trip, day) {
   return job;
 }
 async function refreshAccommodationRoute(trip, day) {
-  if (!trip?.accommodation || !day?.stops?.length || day.accommodationRouteEnabled === false) {
+  if (!trip?.accommodation || !day?.stops?.some((stop) => !isAccommodationStop(stop)) || day.accommodationRouteEnabled === false) {
     delete day.accommodationRoute;
     save();
     renderTrip();
@@ -116,19 +121,20 @@ function warnings(d) {
   const set = new Set();
   for (let i = 1; i < d.stops.length; i++) {
     const a = d.stops[i - 1], b = d.stops[i];
-    if (a.time && b.time && b.legMin != null && toMin(a.time) + (+a.stay || 0) + b.legMin > toMin(b.time)) set.add(i);
+    if (a.time && b.time && b.legMin != null
+        && toMin(a.time) + (+a.stay || 0) + Math.round(b.legMin) > toMin(b.time)) set.add(i);
   }
   return set;
 }
 function totals(days) {
   return days.reduce((acc, d) => {
-    acc.stops += d.stops.length;
+    acc.stops += stopCount(d.stops);
     d.stops.forEach((s, i) => {
-      acc.visit += +s.stay || 0;
+      if (!isAccommodationStop(s)) acc.visit += +s.stay || 0;
       if (i === 0) return;
       if (s.legMin == null || s.legKm == null) acc.pending++;
       else {
-        acc.drive += s.legMin;
+        acc.drive += Math.round(s.legMin);
         acc.km += s.legKm;
       }
     });

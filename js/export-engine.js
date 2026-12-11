@@ -37,7 +37,7 @@ const ExportEngine = (() => {
     const ctx = {
       model, trip, fmt, colors, tpl, bodyW, section: '', activeKeys: extra.activeKeys || null,
       delivery: state.delivery || 'zip',
-      opts: { maps: o.maps, photos: o.photos, times: o.times, duration: o.duration, legs: o.legs, cover: coverOn(state) },
+      opts: { maps: o.maps, photos: o.photos, times: o.times, duration: o.duration, legs: o.legs, accommodation: o.accommodation !== false, cover: coverOn(state) },
       photoOf(stop) {
         if (!o.photos || !stop?.photo) return null;
         if (stop.photo.startsWith('data:image/')) return { src: stop.photo };
@@ -72,18 +72,80 @@ const ExportEngine = (() => {
       mapOf(day, h) {
         if (!o.maps) return null;
         const rawDays = day ? trip.days.filter((d) => d.id === day.id) : trip.days;
-        const groups = rawDays.map((d) => ({
-          color: d.color || '#2f5d8a',
-          stops: (d.stops || []).filter((s) => Number.isFinite(+s.lat) && Number.isFinite(+s.lon)).map((s, i) => ({ lat: +s.lat, lon: +s.lon, n: i + 1 })),
-          legs: (d.stops || []).map((s) => s.legGeo || null),
-        })).filter((g) => g.stops.length);
-        if (!groups.length) return null;
+        const explicitStayStop = rawDays.some((d) => (d.stops || []).some(isAccommodationStop));
+        const stay = (o.accommodation || explicitStayStop) && trip.accommodation
+          && Number.isFinite(Number(trip.accommodation.lat)) && Number.isFinite(Number(trip.accommodation.lon))
+          ? { lat: Number(trip.accommodation.lat), lon: Number(trip.accommodation.lon) } : null;
+        const groups = rawDays.map((d) => {
+          const ordered = (d.stops || []).map((stop, index) => ({ stop, index }))
+            .filter(({ stop }) => !isAccommodationStop(stop) && Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lon)));
+          const stops = ordered.map(({ stop }, index) => ({ lat: Number(stop.lat), lon: Number(stop.lon), n: index + 1 }));
+          const legs = [null];
+          for (let i = 1; i < ordered.length; i++) {
+            const previous = ordered[i - 1], current = ordered[i];
+            const path = [];
+            for (let index = previous.index + 1; index <= current.index; index++) {
+              const stop = d.stops[index];
+              const segment = Array.isArray(stop.legGeo) && stop.legGeo.length > 1
+                ? stop.legGeo
+                : [[Number(d.stops[index - 1].lat), Number(d.stops[index - 1].lon)], [Number(stop.lat), Number(stop.lon)]];
+              path.push(...(path.length ? segment.slice(1) : segment));
+            }
+            legs.push(path);
+          }
+          return { color: d.color || '#2f5d8a', stops, legs };
+        }).filter((group) => group.stops.length);
+        const accommodationRoutes = [];
+        if (day && stay && o.accommodation) {
+          const sourceDay = rawDays[0];
+          const attractions = (sourceDay?.stops || []).filter((stop) => !isAccommodationStop(stop)
+            && Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lon)));
+          if (attractions.length) {
+            const route = sourceDay.accommodationRoute;
+            const routeEnabled = sourceDay.accommodationRouteEnabled !== false;
+            const signature = routeEnabled && typeof accommodationRouteSignature === 'function'
+              ? accommodationRouteSignature(trip, sourceDay) : '';
+            const currentRoute = route?.signature === signature ? route : null;
+            const color = sourceDay.color || '#2f5d8a';
+            const first = attractions[0], last = attractions[attractions.length - 1];
+            const firstIndex = sourceDay.stops.findIndex((stop) => !isAccommodationStop(stop));
+            if (isAccommodationStop(sourceDay.stops[0])) {
+              const leg = sourceDay.stops[firstIndex]?.legGeo;
+              accommodationRoutes.push({
+                color,
+                geo: Array.isArray(leg) && leg.length > 1 ? leg : [[stay.lat, stay.lon], [Number(first.lat), Number(first.lon)]],
+              });
+            } else if (routeEnabled) {
+              accommodationRoutes.push({
+                color,
+                geo: currentRoute?.outboundGeo || [[stay.lat, stay.lon], [Number(first.lat), Number(first.lon)]],
+              });
+            }
+            if (isAccommodationStop(sourceDay.stops[sourceDay.stops.length - 1])) {
+              const leg = sourceDay.stops[sourceDay.stops.length - 1]?.legGeo;
+              accommodationRoutes.push({
+                color,
+                geo: Array.isArray(leg) && leg.length > 1 ? leg : [[Number(last.lat), Number(last.lon)], [stay.lat, stay.lon]],
+              });
+            } else if (routeEnabled) {
+              accommodationRoutes.push({
+                color,
+                geo: currentRoute?.returnGeo || [[Number(last.lat), Number(last.lon)], [stay.lat, stay.lon]],
+              });
+            }
+          }
+        }
+        if (!groups.length && !stay) return null;
         if (ctx.activeKeys && !ctx.activeKeys.has(ctx.section)) return { loading: true, src: '' }; // prévia: só carrega o que está visível
-        const sig = groups.map((g) => g.color + g.stops.map((s) => `${s.lat.toFixed(5)},${s.lon.toFixed(5)}`).join(';') + g.legs.map((l) => (l ? l.length : 0)).join('.')).join('|');
+        const sig = JSON.stringify({
+          groups: groups.map((group) => [group.color, group.stops, group.legs]),
+          accommodation: stay,
+          accommodationRoutes,
+        });
         const padding = day ? 46 : 30;
         const key = `${day ? day.id : 'all'}|${ctx.bodyW}x${h}|p${padding}|${sig}`;
         ctx.mapKeys?.add(key);
-        const e = A.map(key, { groups, width: ctx.bodyW, height: h, scale: 2, padding });
+        const e = A.map(key, { groups, accommodation: stay, accommodationRoutes, width: ctx.bodyW, height: h, scale: 2, padding });
         return e.state === 'ready' ? { src: e.data } : e.state === 'loading' ? { loading: true, src: '' } : null;
       },
     };
@@ -242,7 +304,7 @@ const ExportEngine = (() => {
   // Monta todas as páginas da exportação (sem renderizar em canvas).
   async function plan(state, trip, extra = {}) {
     const fmt = formatFor(state);
-    const model = M.build(trip);
+    const model = M.build(trip, state.opts);
     const ctx = makeCtx(state, trip, model, fmt, extra);
     if (extra.collectMaps) ctx.mapKeys = new Set();
     const sections = sectionsFor(state, model);
@@ -400,7 +462,8 @@ const ExportEngine = (() => {
 
   // ---------- documento textual compartilhado pelo PDF real e pelo copiar texto (sem descrições) ----------
   function textPlan(state, trip) {
-    const model = M.build(trip), opts = state.opts || {};
+    const opts = state.opts || {};
+    const model = M.build(trip, opts);
     const blocks = [], lines = [];
     const add = (block, plain = '') => { blocks.push(block); if (plain !== null) lines.push(plain); };
     const addBlank = () => { lines.push(''); };
@@ -433,9 +496,14 @@ const ExportEngine = (() => {
       if (opts.legs && totals.driveLabel) stats.push(`${totals.driveLabel} em deslocamento`);
       if (opts.legs && totals.kmLabel) stats.push(`${totals.kmLabel} percorridos`);
       addBody(stats.join(' · '), `📊 ${stats.join(' · ')}`);
+      if (model.trip.accommodation) {
+        const stay = model.trip.accommodation;
+        const details = [stay.name, stay.address].filter(Boolean).join(' · ');
+        addMeta(`Hospedagem: ${details}`, `🏨 Hospedagem: ${details}`);
+      }
       model.days.forEach((day) => {
         const title = `${day.numberLabel}${day.title ? ` · ${day.title}` : ''}`;
-        const details = [day.dateLong, `${day.stops.length} ${day.stops.length === 1 ? 'parada' : 'paradas'}`].filter(Boolean).join(' · ');
+        const details = [day.dateLong, `${day.stopCount} ${day.stopCount === 1 ? 'parada' : 'paradas'}`].filter(Boolean).join(' · ');
         add({ type: 'subheading', text: title }, `• ${title}`);
         if (details) addMeta(details, `  ${details}`);
       });
@@ -447,11 +515,16 @@ const ExportEngine = (() => {
       addBlank();
       add({ type: 'heading', text: dayTitle, newPage: includeCover || includeOverview || dayIndex > 0 }, `📅 ${dayTitle}`);
       if (day.dateLong) addMeta(day.dateLong, `📆 ${day.dateLong}`);
-      const dayStats = [`${day.stops.length} ${day.stops.length === 1 ? 'parada' : 'paradas'}`];
-      if (opts.duration && day.visitLabel) dayStats.push(`${day.visitLabel} de visitas`);
+      const dayStats = [`${day.stopCount} ${day.stopCount === 1 ? 'parada' : 'paradas'}`];
+      if (opts.duration && day.visitLabel && day.stopCount) dayStats.push(`${day.visitLabel} de visitas`);
       if (opts.legs && day.driveLabel) dayStats.push(`${day.driveLabel} em deslocamento`);
       if (opts.legs && day.kmLabel) dayStats.push(day.kmLabel);
       addMeta(dayStats.join(' · '), `📊 ${dayStats.join(' · ')}`);
+      if (opts.legs && day.accommodationOutbound) {
+        const leg = day.accommodationOutbound;
+        const details = [leg.emoji, leg.modeLabel, leg.minLabel, leg.kmLabel].filter(Boolean).join(' · ');
+        addMeta(`Hospedagem → primeira atração: ${details}`, `  Ida · hospedagem → primeira atração: ${details}`);
+      }
 
       if (!day.stops.length) {
         addBody('Nenhuma parada cadastrada.', '  Nenhuma parada cadastrada.');
@@ -466,12 +539,17 @@ const ExportEngine = (() => {
           const leg = [stop.leg.emoji, stop.leg.label, stop.leg.minLabel, stop.leg.kmLabel].filter(Boolean).join(' · ');
           if (leg) details.push(`Deslocamento: ${leg}`);
         }
-        const title = `${stop.emoji} ${stop.name}`;
+        const title = `${stop.isAccommodation ? '🏨' : stop.emoji} ${stop.name}`;
         const plainTitle = `${time || '        '}  │  ${title}`;
         add({ type: 'stop', text: title, time, details: details.map((value) => value.replace(/^[^ ]+\s/, '')) }, plainTitle);
         details.forEach((detail) => lines.push(`    ${detail}`));
         addBlank();
       });
+      if (opts.legs && day.accommodationReturn) {
+        const leg = day.accommodationReturn;
+        const details = [leg.emoji, leg.modeLabel, leg.minLabel, leg.kmLabel].filter(Boolean).join(' · ');
+        addMeta(`Última atração → hospedagem: ${details}`, `  Volta · última atração → hospedagem: ${details}`);
+      }
     });
     return { model, blocks, text: lines.join('\n').trim() + '\n', count: lines.join('\n').length };
   }

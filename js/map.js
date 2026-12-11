@@ -21,7 +21,7 @@ function mapContextKey(trip) {
     trip.id,
     overview ? 'overview' : dayIdx,
     trip.accommodation ? [trip.accommodation.lat, trip.accommodation.lon] : null,
-    days.map((day) => day.stops.map((stop) => [stop.id, stop.lat, stop.lon])),
+    days.map((day) => day.stops.map((stop) => [stop.id, stop.lat, stop.lon, isAccommodationStop(stop)])),
   ]);
 }
 
@@ -165,7 +165,7 @@ function tipHtml(s, day) {
 }
 
 function accommodationTipHtml(stay) {
-  return `<div class="tip stay-tip"><div class="tip-icon stay-tip-icon">🏠</div><div class="tip-body"><b>${esc(stay.name || 'Hospedagem')}</b><span>Hospedagem da viagem</span></div></div>`;
+  return `<div class="tip stay-tip"><div class="tip-icon stay-tip-icon"><span class="material-symbols-outlined" aria-hidden="true">hotel</span></div><div class="tip-body"><b>${esc(stay.name || 'Hospedagem')}</b><span>Hospedagem da viagem</span></div></div>`;
 }
 
 function drawMap(t, options = {}) {
@@ -180,19 +180,20 @@ function drawMap(t, options = {}) {
   // A hospedagem aparece em todas as visualizações; seus trajetos ficam restritos ao dia aberto.
   if (stay) {
     const stayLL = [Number(stay.lat), Number(stay.lon)];
-    pts.push(stayLL);
+    if (overview) pts.push(stayLL);
     if (!overview) {
       const day = t.days[dayIdx];
-      if (day?.stops?.length && day.accommodationRouteEnabled !== false) {
+      const attractions = (day?.stops || []).filter((stop) => !isAccommodationStop(stop));
+      if (attractions.length && day.accommodationRouteEnabled !== false) {
         const signature = typeof accommodationRouteSignature === 'function'
           ? accommodationRouteSignature(t, day) : '';
         const route = day.accommodationRoute?.signature === signature ? day.accommodationRoute : null;
-        const first = day.stops[0], last = day.stops[day.stops.length - 1];
+        const first = attractions[0], last = attractions[attractions.length - 1];
         const outbound = route?.outboundGeo || [stayLL, [Number(first.lat), Number(first.lon)]];
         const returning = route?.returnGeo || [[Number(last.lat), Number(last.lon)], stayLL];
         const commuteStyle = { color: day.color, weight: 3.5, opacity: .72, dashArray: '5 7', lineCap: 'round', lineJoin: 'round', interactive: false };
-        L.polyline(outbound, { ...commuteStyle, pane: 'overlayPane' }).addTo(layer);
-        L.polyline(returning, { ...commuteStyle, pane: 'overlayPane' }).addTo(layer);
+        if (!isAccommodationStop(day.stops[0])) L.polyline(outbound, { ...commuteStyle, pane: 'overlayPane' }).addTo(layer);
+        if (!isAccommodationStop(day.stops[day.stops.length - 1])) L.polyline(returning, { ...commuteStyle, pane: 'overlayPane' }).addTo(layer);
       }
     }
     const stayColor = !overview && t.days[dayIdx] ? t.days[dayIdx].color : '#245d72';
@@ -211,19 +212,23 @@ function drawMap(t, options = {}) {
 
   days.filter(Boolean).forEach((d, di) => {
     const dayRealIndex = overview ? t.days.indexOf(d) : dayIdx;
+    let attractionNumber = 0;
     d.stops.forEach((s, i) => {
       const ll = [s.lat, s.lon];
-      pts.push(ll);
-      L.marker(ll, {
-        icon: L.divIcon({
-          className: '',
-          html: `<div class="pin" style="background:${d.color}">${i + 1}</div>`,
-          iconSize: [32, 32], iconAnchor: [16, 16],
-        }),
-      })
-        .bindTooltip(tipHtml(s, overview ? d : null), { className: 'map-tip', direction: 'top', offset: [0, -18], opacity: 1 })
-        .on('click', () => focusStop(dayRealIndex, s.id))
-        .addTo(layer);
+      if (!isAccommodationStop(s)) {
+        attractionNumber++;
+        pts.push(ll);
+        L.marker(ll, {
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="pin" style="background:${d.color}">${attractionNumber}</div>`,
+            iconSize: [32, 32], iconAnchor: [16, 16],
+          }),
+        })
+          .bindTooltip(tipHtml(s, overview ? d : null), { className: 'map-tip', direction: 'top', offset: [0, -18], opacity: 1 })
+          .on('click', () => focusStop(dayRealIndex, s.id))
+          .addTo(layer);
+      }
       if (i > 0) {
         const geo = s.legGeo || [[d.stops[i - 1].lat, d.stops[i - 1].lon], ll];
         const dashed = !s.legGeo;
@@ -235,6 +240,7 @@ function drawMap(t, options = {}) {
       }
     });
   });
+  if (!pts.length && stay) pts.push([Number(stay.lat), Number(stay.lon)]);
   if (pts.length && !options.preserveViewport && !preserveStyleViewport) {
     map.fitBounds(pts, { padding: [50, 50], maxZoom: 15 });
   }
